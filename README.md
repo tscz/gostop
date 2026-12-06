@@ -20,6 +20,9 @@ No backend. Runs entirely in the browser — installable as a PWA.
 
 - **Full game rules** — matching, go/stop decisions, all standard yaku
 - **1–3 AI opponents** — classic 2-player 맞고, or 3 at the table (GO/STOP from 3 points); with 3 opponents one AI sits out each round in turn
+- **Coach** — every move you make is rated against the best option ("👍 Good move" / "💡 Better: …"); a GO/STOP advisor with the risks; threat hints when an opponent is one card from a combo; a card counter per month; switchable in the menu
+- **Practice puzzles** — 11 short positions for 쪽, 따닥, 뻑, 뻑 먹기, 싹쓸이, 폭탄, 흔들기, blocking, choosing and GO/STOP, with hints and progress per device
+- **Round review & learning stats** — key moments after every round; wins, move ratings, hints followed and your most frequent mistakes across sessions
 - **Animated score panel** — highlights 광박, 고박, 피박 and combo breakdowns
 - **Session scoreboard** — tracks wins across multiple rounds
 - **Special rules** — 뻑 / 뻑 먹기 / 자뻑 / 3뻑, 쪽, 따닥, 싹쓸이, 폭탄 (×2), 흔들기 (×2), 총통, 멍따, nagari, post-poktan skip

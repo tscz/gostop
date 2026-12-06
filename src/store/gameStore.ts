@@ -3,6 +3,8 @@ import i18n from '../i18n'
 import { GamePhase, HUMAN } from '../core/gameState'
 import { initState, applyTurn, applyPoktan, applyShake, applySkipTurn, endRound, canStop, detectShake } from '../core/rules'
 import { selectAiCard, aiWantsGo } from '../core/ai'
+import { rateMove } from '../core/coach'
+import { participantLabel } from '../lib/participants'
 import type { GameState, PendingShake, SessionState, RoundResult, Seat } from '../core/gameState'
 import type { Card } from '../core/cards'
 
@@ -46,6 +48,16 @@ function getT() {
 const updateSeat = (players: Seat[], i: number, change: Partial<Seat>) =>
   players.map((p, j) => (j === i ? { ...p, ...change } : p))
 
+// Your move, rated by the coach against the best option in the position
+// before it; the rating rides along on the move's explanation
+function withReview(before: GameState, after: GameState, played: Card, chosen: Card | undefined, participants: number): GameState {
+  const t = getT()
+  const review = rateMove(before, played, chosen, t, seat => participantLabel(before.players[seat].id, participants, t))
+  if (!review || !after.lastExp || after.lastExp.who !== HUMAN) return after
+  const exp = { ...after.lastExp, review }
+  return { ...after, lastExp: exp, history: [...after.history.slice(0, -1), exp] }
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ZUSTAND STORE
 // ═══════════════════════════════════════════════════════════════
@@ -70,7 +82,7 @@ export const useGameStore = create<GameStore>((set) => ({
           },
         }
       }
-      return { state: applyTurn(prev, card, getT()) }
+      return { state: withReview(prev, applyTurn(prev, card, getT()), card, undefined, store.session.participants) }
     })
   },
 
@@ -106,7 +118,7 @@ export const useGameStore = create<GameStore>((set) => ({
         // Re-add played card so applyTurn can remove it cleanly
         players: updateSeat(prev.players, HUMAN, { hand: [...prev.players[HUMAN].hand, played] }),
       }
-      return { state: applyTurn(adjusted, played, getT(), matchCard) }
+      return { state: withReview(adjusted, applyTurn(adjusted, played, getT(), matchCard), played, matchCard, store.session.participants) }
     })
   },
 

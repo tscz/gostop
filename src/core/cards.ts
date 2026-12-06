@@ -138,7 +138,7 @@ export const CARD_VISUAL: Record<number, CardVisual> = {
   14: { bg: '#281018', grad: '#381820', symbol: '🎗️', top: '🌿', label: '띠',    badge: 'plain',     ribbon: true },
   15: { bg: '#0e2010', grad: '#182e18', symbol: '·',  top: '🌿', label: '피',    badge: 'junk' },
   16: { bg: '#0e2010', grad: '#182e18', symbol: '·',  top: '🌿', label: '피',    badge: 'junk' },
-  17: { bg: '#081428', grad: '#0e2038', symbol: '🌉', top: '🌾', label: '끗×2',  badge: 'animal2x' },
+  17: { bg: '#081428', grad: '#0e2038', symbol: '🌉', top: '🌾', label: '끗',    badge: 'animal' },
   18: { bg: '#281018', grad: '#381820', symbol: '🎗️', top: '🌾', label: '띠',    badge: 'plain',     ribbon: true },
   19: { bg: '#141e08', grad: '#1e2c10', symbol: '·',  top: '🌾', label: '피',    badge: 'junk' },
   20: { bg: '#141e08', grad: '#1e2c10', symbol: '·',  top: '🌾', label: '피',    badge: 'junk' },

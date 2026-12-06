@@ -34,6 +34,17 @@ export interface MoveExplanation {
   delta: number
   newPts: number
   who: number  // seat index of the mover (0 = you)
+  review?: MoveReview  // the coach's rating of your card choice (your moves only)
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MOVE REVIEW — your card compared with the best option (coach)
+// ═══════════════════════════════════════════════════════════════
+export interface MoveReview {
+  verdict: 'good' | 'ok' | 'better'
+  text: string
+  gap: number   // how much better the best option was (0 = yours was best)
+  best: number  // id of the best card to play
 }
 
 // ═══════════════════════════════════════════════════════════════
