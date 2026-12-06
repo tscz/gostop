@@ -1,4 +1,5 @@
 import type { Card } from '../core/cards'
+import { bestOf } from '../core/rules'
 
 // A card in flight / resting on the table before the move is committed.
 // `onto` is the id of the card it lands on (a field card or another staged
@@ -28,8 +29,9 @@ export function planThrow(
     // Drawn card matches what was just thrown (쪽 / 따닥): slap it onto that pile
     onto = lastThrown.id
   } else {
-    const match = field.find(f => f.month === drawn.month && f.id !== target?.id)
-    onto = match?.id ?? null
+    // With two same-month cards the pile card takes (and lands on) the more valuable one
+    const matches = field.filter(f => f.month === drawn.month && f.id !== target?.id)
+    onto = matches.length === 2 ? bestOf(matches).id : matches[0]?.id ?? null
   }
   return { hand, draw: { card: drawn, onto, who } }
 }

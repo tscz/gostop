@@ -36,3 +36,11 @@ describe('planThrow', () => {
     expect(plan.draw?.onto).toBe(14)
   })
 })
+
+describe('planThrow: the pile card matches two field cards', () => {
+  it('lands on the more valuable one, which the engine takes', () => {
+    // Field: Jan junk (3) and Jan ribbon (2); a Feb card is thrown; pile shows Jan bright
+    const plan = planThrow([c(3), c(2)], [c(5)], null, c(1), 'player')
+    expect(plan.draw?.onto).toBe(2)
+  })
+})

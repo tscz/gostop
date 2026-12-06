@@ -55,7 +55,10 @@ export function buildExplanation({
   const monthName = MONTHS[played.month - 1].ko
 
   // ── Line 1: The play ─────────────────────────────────────────
-  if (handMatches.length > 0) {
+  if (special === 'ppeok') {
+    // 뻑: nothing was taken — the pile line below explains it
+    quality = 'poor'
+  } else if (handMatches.length > 0) {
     const gain = cardValue(played) + handMatches.reduce((s, c) => s + cardValue(c), 0)
     quality = gain >= 50 ? 'excellent' : gain >= 20 ? 'good' : 'ok'
     // Describe the most valuable card taken (played or field), not just the played one
@@ -111,8 +114,8 @@ export function buildExplanation({
     lines.push(isAI ? t('coachAiTtadak') : t('coachTtadak'))
     quality = 'excellent'
   }
-  if (special === 'sassak') {
-    lines.push(isAI ? t('coachAiSassak') : t('coachSassak'))
+  if (special === 'ppeokTake') {
+    lines.push(isAI ? t('coachAiPpeokTake') : t('coachPpeokTake'))
     quality = 'excellent'
   }
 

@@ -111,22 +111,81 @@ describe('applyTurn — draw card', () => {
     expect(next.field).toContainEqual(mar9)
   })
 
-  it('ppeok: draw matches 2 field cards of same month → all 3 stay on field', () => {
-    // Play a non-matching card, then drawn card hits 2 same-month cards on field
-    const feb5 = c(5)  // played (no field match for Feb on field)
-    const jan3 = c(3), jan4 = c(4) // 2 Jan cards on field
-    const jan1 = c(1)              // drawn — matches 2 field Jans → ppeok
-    const state = makeState({
-      playerHand: [feb5],
-      field: [jan3, jan4],
-      drawPile: [jan1],
-    })
+  it('draw matches 2 field cards of the same month → takes the more valuable one', () => {
+    const feb5 = c(5)              // played (no Feb card on the field)
+    const jan2 = c(2), jan3 = c(3) // Jan ribbon + Jan junk on the field
+    const jan1 = c(1)              // drawn — matches both
+    const state = makeState({ playerHand: [feb5], field: [jan3, jan2], drawPile: [jan1] })
     const next = applyTurn(state, feb5, false, t)
-    // All 3 Jan cards stay on field (jan3, jan4, jan1)
+    expect(next.playerCaptured).toEqual(expect.arrayContaining([jan1, jan2]))
     expect(next.field).toContainEqual(jan3)
-    expect(next.field).toContainEqual(jan4)
-    expect(next.field).toContainEqual(jan1)
-    expect(next.playerCaptured.filter(card => card.month === 1)).toHaveLength(0)
+    expect(next.field).toContainEqual(feb5)
+  })
+
+  it('뻑 ppeok: hand card matches 1 field card and the pile turns up the 3rd → all 3 stay', () => {
+    const jan2 = c(2), jan3 = c(3), jan1 = c(1)
+    const state = makeState({ playerHand: [jan2], field: [jan3, c(5)], drawPile: [jan1] })
+    const next = applyTurn(state, jan2, false, t)
+    expect(next.field.filter(f => f.month === 1)).toHaveLength(3)
+    expect(next.playerCaptured).toHaveLength(0)
+    expect(next.ppeokBy).toEqual({ 1: 0 })
+    expect(next._seats?.[0].ppeoks).toBe(1)
+    expect(next.lastExp?.lines.some(l => l.includes('coachPpeok'))).toBe(true)
+  })
+
+  it('뻑 먹기: the 4th card takes the 뻑 pile + 1 junk; 자뻑 (own 뻑) takes 2', () => {
+    const jan1 = c(1), jan2 = c(2), jan3 = c(3), jan4 = c(4)
+    const oppJunk = [c(7), c(8), c(11)]
+    const base = { playerHand: [jan4], field: [jan1, jan2, jan3, c(5)], aiCaptured: oppJunk, drawPile: [c(21)] }
+    const theirs = applyTurn(makeState({ ...base, ppeokBy: { 1: 1 } }), jan4, false, t)
+    expect(theirs.playerCaptured.filter(x => x.month === 1)).toHaveLength(4)
+    expect(theirs.aiCaptured).toHaveLength(2)
+    expect(theirs.ppeokBy).toEqual({})
+    expect(theirs.lastExp?.lines).toContain('coachPpeokTake')
+    const own = applyTurn(makeState({ ...base, ppeokBy: { 1: 0 } }), jan4, false, t)
+    expect(own.aiCaptured).toHaveLength(1)
+    expect(own.lastExp?.lines).toContain('coachOwnPpeok')
+  })
+
+  it('the pile card can take a 뻑 pile too', () => {
+    const state = makeState({
+      playerHand: [c(5)], field: [c(1), c(2), c(3)], drawPile: [c(4)], aiCaptured: [c(7)], ppeokBy: { 1: 1 },
+    })
+    const next = applyTurn(state, c(5), false, t)
+    expect(next.playerCaptured.filter(x => x.month === 1)).toHaveLength(4)
+    expect(next.playerCaptured).toContainEqual(c(7))
+    expect(next.lastExp?.lines).toContain('coachPpeokTake')
+  })
+
+  it('3뻑: a third 뻑 in one round is an instant win', () => {
+    const state = makeState({
+      playerHand: [c(2), c(13)], aiHand: [c(21)], field: [c(3)], drawPile: [c(1), c(25)],
+      _seats: [{ ppeoks: 2 }, {}],
+    })
+    const next = applyTurn(state, c(2), false, t)
+    expect(next.phase).toBe(GamePhase.GAME_OVER)
+    expect(next.endReason).toBe('threePpeok')
+    expect(next.winner).toBe('player')
+    expect(next.playerBreakdown.map(b => b.key)).toContain('three_ppeok')
+    expect(next.playerScore).toBe(10)
+  })
+
+  it('싹쓸이 sweep: clearing the field takes 1 junk from the opponent', () => {
+    const state = makeState({ playerHand: [c(1)], field: [c(2)], drawPile: [c(5)], aiCaptured: [c(7), c(8)], aiHand: [c(9)] })
+    const next = applyTurn(state, c(1), false, t)
+    // The pile card (Feb) lands on the now empty field → no sweep
+    expect(next.aiCaptured).toHaveLength(2)
+    const swept = applyTurn(makeState({ playerHand: [c(1)], field: [c(2), c(6)], drawPile: [c(5)], aiCaptured: [c(7), c(8)], aiHand: [c(9)] }), c(1), false, t)
+    expect(swept.field).toHaveLength(0)
+    expect(swept.aiCaptured).toHaveLength(1)
+    expect(swept.lastExp?.lines).toContain('coachSweep')
+  })
+
+  it('steals take a single junk before a double junk', () => {
+    const state = makeState({ playerHand: [c(5)], field: [c(21)], drawPile: [c(6)], aiCaptured: [c(43), c(7)] })
+    const next = applyTurn(state, c(5), false, t) // 쪽 Chok
+    expect(next.playerCaptured).toContainEqual(c(7))
+    expect(next.aiCaptured).toEqual([c(43)])
   })
 
   it('ttadak: draw matches 3 field cards → all 4 collected + steal junk', () => {
@@ -190,13 +249,14 @@ describe('applyTurn — state transitions', () => {
       field: [],
       drawPile: [],
       goCount: 1,
-      playerScore: 10,
+      scoreAtLastGo: 7,
+      playerCaptured: [c(9), c(29), c(41), c(5), c(13), c(30)], // 삼광 + 고도리 = 8 (more than at the GO)
       aiScore: 0,
-      aiCaptured: [c(3), c(4), c(7), c(8), c(11), c(12), c(41)], // 6pi + bright = no penalties
+      aiCaptured: [c(3), c(4), c(7), c(8), c(11), c(12), c(42)], // 6pi + bright = no penalties
     })
     const next = applyTurn(state, jan1, false, t)
     expect(next.phase).toBe(GamePhase.GAME_OVER)
-    expect(next.winner).not.toBeNull()
+    expect(next.winner).toBe('player')
     expect(next.isNagari).toBe(false)
   })
 
@@ -317,11 +377,13 @@ describe('applyTurn — AI specific', () => {
 
 describe('applyTurn — sa-ssak', () => {
   // Jan cards: 1=Bright, 2=Ribbon, 3=Junk, 4=Junk
-  it('records sassak as special in explanation', () => {
+  it('taking all 3 field cards of a month with the 4th explains 뻑 먹기 and 싹쓸이', () => {
     const jan1 = c(1), jan2 = c(2), jan3 = c(3), jan4 = c(4)
     const state = makeState({ playerHand: [jan4], field: [jan1, jan2, jan3], drawPile: [] })
     const next = applyTurn(state, jan4, false, t)
-    expect(next.lastExp?.lines.some(l => l.toLowerCase().includes('sassak'))).toBe(true)
+    // Taking the 3 dealt cards of a month with the 4th clears the field: 뻑 먹기 + 싹쓸이
+    expect(next.lastExp?.lines).toContain('coachPpeokTake')
+    expect(next.lastExp?.lines).toContain('coachSweep')
   })
 
   it('no pi steal when opponent has no junk', () => {
@@ -568,7 +630,7 @@ describe('applyPoktan', () => {
       aiHand: [],
       field: [jan4],
       drawPile: [],
-      goCount: 1, // ensures someone wins (prevents 0-0 nagari)
+      playerCaptured: [c(9), c(29), c(41), c(5), c(13), c(30)], // 8 pts: the last mover may stop → wins
       pendingPoktan: { handCards: [jan1, jan2, jan3], fieldCard: jan4 },
     })
     const next = applyPoktan(state, false, t)
@@ -584,7 +646,7 @@ describe('applyPoktan', () => {
       aiHand: [],
       field: [jan4],
       drawPile: [c(9)], // pile not empty, but AI still can't play from hand
-      goCount: 1, // ensures someone wins (prevents 0-0 nagari)
+      playerCaptured: [c(9), c(29), c(41), c(5), c(13), c(30)], // 8 pts: the last mover may stop → wins
       pendingPoktan: { handCards: [jan1, jan2, jan3], fieldCard: jan4 },
     })
     const next = applyPoktan(state, false, t)
@@ -763,7 +825,7 @@ const safeLoser = [c(3), c(4), c(7), c(8), c(11), c(12), c(41)] // 6pi + Nov bri
 
 // AI wins with samgwang (Jan+Mar+Aug brights = 3pts) helper
 // Player score (loser) = 2pts (playerScore=1 + go bonus=1), AI = 3pts → AI wins
-const aiSamgwang = [c(1), c(9), c(29)] // Jan + Mar + Aug Bright = 삼광 = 3pts
+const aiSamgwang = [c(1), c(9), c(29), c(5), c(13), c(30)] // 삼광 (3) + 고도리 (5) = 8 pts
 const loserPiOnly = [c(3), c(4), c(7), c(8), c(11), c(12)] // 6 pi, no brights
 
 // AI plays a Jan Ribbon to empty field (no match, goes to field, no score change)
@@ -775,9 +837,9 @@ function makeAiLastTurnState(overrides: Partial<GameState> = {}) {
     aiHand: [c(2)],         // Jan Ribbon — played last
     field: [c(5)],          // Feb Animal — no month match for Jan Ribbon
     drawPile: [],
-    goCount: 1,             // non-zero → not nagari; also triggers go bak if player is loser
-    playerScore: 1,         // isAI=true so rawPlayerPts=state.playerScore; finalise(1,1)=2
-    aiCaptured: aiSamgwang, // calcScore(aiSamgwang)=3pts → AI wins (3 > 2)
+    goCount: 1,             // the player called GO → 고박 when the player loses
+    playerScore: 1,
+    aiCaptured: aiSamgwang, // 8 pts: the AI moves last and may stop → AI wins
     ...overrides,
   })
 }
@@ -793,11 +855,18 @@ describe('QA: 고박 (go bak) — loser called GO', () => {
     expect(next.aiBreakdown.find(b => b.key === 'gobak')).toBeDefined()
   })
 
-  it('no go bak when goCount is 0 (nagari)', () => {
-    const state = makeAiLastTurnState({ goCount: 0 })
+  it('no go bak when the loser never called GO', () => {
+    const state = makeAiLastTurnState({ goCount: 0, playerCaptured: safeLoser })
+    const next = applyTurn(state, c(2), true, t)
+    expect(next.winner).toBe('ai')
+    expect(next.aiBreakdown.find(b => b.key === 'gobak')).toBeUndefined()
+  })
+
+  it('a natural end below the threshold is Nagari, whatever the other scores', () => {
+    const state = makeAiLastTurnState({ goCount: 0, aiCaptured: [c(1), c(9), c(29)] }) // AI at 3 < 7
     const next = applyTurn(state, c(2), true, t)
     expect(next.isNagari).toBe(true)
-    expect(next.aiBreakdown.find(b => b.key === 'gobak')).toBeUndefined()
+    expect(next.winner).toBeNull()
   })
 })
 
@@ -827,7 +896,7 @@ describe('QA: 피박 (pi bak) — loser has fewer than 6 pi', () => {
   it('winner score doubles when winner has pi scoring and loser pi count < 6', () => {
     // AI (winner) has 12 pi junk = 3pts; player (loser) has 3 pi → pi bak fires
     const state = makeAiLastTurnState({
-      aiCaptured: aiPiWinner,
+      aiCaptured: [...aiPiWinner, c(5), c(13), c(30)], // 3 pi pts + 고도리 = 8
       playerCaptured: [c(25), c(26), c(27)], // 3 pi, no brights
     })
     const next = applyTurn(state, c(2), true, t)
@@ -942,7 +1011,7 @@ describe('QA: post-poktan skip (#8)', () => {
 
 describe('QA: nagari (#9)', () => {
   it('natural end with goCount=0 produces nagari (no winner)', () => {
-    const jan1 = c(1)
+    const jan1 = c(2) // Jan ribbon
     const state = makeState({
       playerHand: [jan1],
       aiHand: [],
@@ -957,31 +1026,44 @@ describe('QA: nagari (#9)', () => {
   })
 
   it('natural end with goCount>0 is NOT nagari', () => {
-    const jan1 = c(1)
+    const jan1 = c(2) // Jan ribbon
     const state = makeState({
       playerHand: [jan1],
       aiHand: [],
       field: [],
       drawPile: [],
       goCount: 1,
-      playerScore: 10,
+      scoreAtLastGo: 7,
+      playerCaptured: [c(9), c(29), c(1), c(5), c(13), c(30)], // 8 > 7 at the GO
       aiScore: 0,
       aiCaptured: safeLoser,
     })
     const next = applyTurn(state, jan1, false, t)
     expect(next.isNagari).toBe(false)
-    expect(next.winner).not.toBeNull()
+    expect(next.winner).toBe('player')
+  })
+
+  it('natural end after a GO with no new points since is Nagari', () => {
+    const state = makeState({
+      playerHand: [c(2)],
+      goCount: 1,
+      scoreAtLastGo: 8,
+      playerCaptured: [c(9), c(29), c(1), c(5), c(13), c(30)], // still 8
+      aiCaptured: safeLoser,
+    })
+    const next = applyTurn(state, c(2), false, t)
+    expect(next.isNagari).toBe(true)
+    expect(next.winner).toBeNull()
   })
 
   it('nagariMultiplier is applied to winner score when >1', () => {
-    const jan1 = c(1)
+    const jan1 = c(2) // Jan ribbon
     const state = makeState({
       playerHand: [jan1],
       aiHand: [],
       field: [],
       drawPile: [],
-      goCount: 1,
-      playerScore: 4,
+      playerCaptured: [c(9), c(29), c(1), c(5), c(13), c(30)], // 8
       aiScore: 0,
       aiCaptured: safeLoser,
       nagariMultiplier: 2, // previous game was nagari

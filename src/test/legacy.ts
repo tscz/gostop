@@ -11,7 +11,10 @@ import type { GameState, MoveExplanation, PendingShake, ScoreBreakdown, Seat } f
 type Who = 'player' | 'ai'
 export type LegacyExplanation = Omit<MoveExplanation, 'who'> & { who: Who }
 
-export interface LegacyState extends Omit<GameState, 'players' | 'sittingOut' | 'turn' | 'winner' | 'lastExp' | 'history'> {
+export interface LegacyState extends Omit<GameState, 'players' | 'sittingOut' | 'turn' | 'winner' | 'lastExp' | 'history' | 'ppeokBy'> {
+  ppeokBy?: GameState['ppeokBy']
+  /** Seat fields the flat view has no names for (AI GO/shake, poktans, 뻑 count), kept across a round trip */
+  _seats?: [Partial<Seat>, Partial<Seat>]
   playerHand: Card[]
   aiHand: Card[]
   playerCaptured: Card[]
@@ -21,7 +24,7 @@ export interface LegacyState extends Omit<GameState, 'players' | 'sittingOut' | 
   playerBreakdown: ScoreBreakdown[]
   aiBreakdown: ScoreBreakdown[]
   turn: Who
-  winner: Who | 'draw' | null
+  winner: Who | null
   lastExp: LegacyExplanation | null
   history: LegacyExplanation[]
   goCount: number
@@ -51,7 +54,11 @@ export function toFlat(s: GameState): LegacyState {
     shakeCount: p.shakeCount, shakenMonths: p.shakenMonths,
     poktanSkipsRemaining: p.skips, aiPoktanSkipsRemaining: a.skips,
     turn: who(s.turn),
-    winner: typeof s.winner === 'number' ? who(s.winner) : s.winner,
+    winner: s.winner === null ? null : who(s.winner),
+    _seats: [
+      { poktans: p.poktans, ppeoks: p.ppeoks },
+      { goCount: a.goCount, scoreAtLastGo: a.scoreAtLastGo, shakeCount: a.shakeCount, shakenMonths: a.shakenMonths, poktans: a.poktans, ppeoks: a.ppeoks },
+    ],
     lastExp: s.lastExp && expOut(s.lastExp),
     history: s.history.map(expOut),
   }
@@ -61,22 +68,25 @@ export function fromFlat(f: LegacyState): GameState {
   const {
     playerHand, aiHand, playerCaptured, aiCaptured, playerScore, aiScore, playerBreakdown, aiBreakdown,
     goCount, scoreAtLastGo, shakeCount, shakenMonths, poktanSkipsRemaining, aiPoktanSkipsRemaining,
-    turn, winner, lastExp, history, ...rest
+    turn, winner, lastExp, history, ppeokBy, _seats, ...rest
   } = f
   const player: Seat = {
     id: 0, hand: playerHand, captured: playerCaptured, score: playerScore, breakdown: playerBreakdown,
     goCount, scoreAtLastGo, shakeCount, shakenMonths, skips: poktanSkipsRemaining,
+    poktans: 0, ppeoks: 0, ..._seats?.[0],
   }
   const ai: Seat = {
     id: 1, hand: aiHand, captured: aiCaptured, score: aiScore, breakdown: aiBreakdown,
     goCount: 0, scoreAtLastGo: 0, shakeCount: 0, shakenMonths: [], skips: aiPoktanSkipsRemaining,
+    poktans: 0, ppeoks: 0, ..._seats?.[1],
   }
   return {
     ...rest,
     players: [player, ai],
     sittingOut: null,
     turn: seatOf(turn),
-    winner: winner === 'player' || winner === 'ai' ? seatOf(winner) : winner,
+    winner: winner === null ? null : seatOf(winner),
+    ppeokBy: ppeokBy ?? {},
     lastExp: lastExp && expIn(lastExp),
     history: history.map(expIn),
   }

@@ -19,7 +19,7 @@ export interface Card {
   month: number
   type: CardType
   ribbonType?: RibbonType
-  countsAsDoublePi?: boolean
+  countsAsDoublePi?: boolean  // September animal (국진): counts as 끗 or 쌍피, whichever scores more
 }
 
 export interface MonthInfo {
@@ -34,10 +34,10 @@ export const MONTHS: MonthInfo[] = [
   { id: 1,  ko: '송학',   en: 'Pine',          de: 'Kiefer',       flower: '🌲' },
   { id: 2,  ko: '매화',   en: 'Plum',          de: 'Pflaume',      flower: '🌸' },
   { id: 3,  ko: '벚꽃',   en: 'Cherry',        de: 'Kirschblüte',  flower: '🌸' },
-  { id: 4,  ko: '등꽃',   en: 'Wisteria',      de: 'Glyzinie',     flower: '🌿' },
+  { id: 4,  ko: '흑싸리',   en: 'Wisteria',      de: 'Glyzinie',     flower: '🌿' },
   { id: 5,  ko: '난초',   en: 'Iris',          de: 'Iris',         flower: '🌾' },
   { id: 6,  ko: '모란',   en: 'Peony',         de: 'Pfingstrose',  flower: '🌼' },
-  { id: 7,  ko: '흑싸리', en: 'Bush Clover',   de: 'Buschklee',    flower: '🍀' },
+  { id: 7,  ko: '홍싸리', en: 'Bush Clover',   de: 'Buschklee',    flower: '🍀' },
   { id: 8,  ko: '공산',   en: 'Eulalia',       de: 'Chinaschilf',  flower: '🌾' },
   { id: 9,  ko: '국화',   en: 'Chrysanthemum', de: 'Chrysantheme', flower: '🌻' },
   { id: 10, ko: '단풍',   en: 'Maple',         de: 'Ahorn',        flower: '🍁' },
@@ -64,7 +64,7 @@ export const CARD_IMAGE_URL: Record<number, string> = {
   10: `${C}/Hwatu_March_Tanzaku.svg`,
   11: `${C}/Hwatu_March_Kasu_1.svg`,
   12: `${C}/Hwatu_March_Kasu_2.svg`,
-  // April (등꽃 / Wisteria)
+  // April (흑싸리 / Wisteria)
   13: `${C}/Hwatu_April_Tane.svg`,
   14: `${C}/Hwatu_April_Tanzaku.svg`,
   15: `${C}/Hwatu_April_Kasu_1.svg`,
@@ -79,7 +79,7 @@ export const CARD_IMAGE_URL: Record<number, string> = {
   22: `${C}/Hwatu_June_Tanzaku.svg`,
   23: `${C}/Hwatu_June_Kasu_1.svg`,
   24: `${C}/Hwatu_June_Kasu_2.svg`,
-  // July (흑싸리 / Bush Clover)
+  // July (홍싸리 / Bush Clover)
   25: `${C}/Hwatu_July_Tane.svg`,
   26: `${C}/Hwatu_July_Tanzaku.svg`,
   27: `${C}/Hwatu_July_Kasu_1.svg`,
@@ -206,7 +206,7 @@ export const DECK: Card[] = [
   { id: 14, month: 4,  type: CardType.RIBBON, ribbonType: 'plain' },
   { id: 15, month: 4,  type: CardType.JUNK },
   { id: 16, month: 4,  type: CardType.JUNK },
-  { id: 17, month: 5,  type: CardType.ANIMAL, countsAsDoublePi: true },
+  { id: 17, month: 5,  type: CardType.ANIMAL },
   { id: 18, month: 5,  type: CardType.RIBBON, ribbonType: 'plain' },
   { id: 19, month: 5,  type: CardType.JUNK },
   { id: 20, month: 5,  type: CardType.JUNK },

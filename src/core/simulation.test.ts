@@ -21,7 +21,7 @@ describe('seeded full-round simulation', () => {
   const names = Object.keys(strategies(Math.random))
 
   it.each(names)('strategy "%s": %i rounds follow the rules', name => {
-    const stats = { natural: 0, stop: 0, aiStop: 0, instant: 0, nagari: 0, poktan: 0, shake: 0, skip: 0, go: 0, aiPoktan: 0 }
+    const stats = { natural: 0, stop: 0, aiStop: 0, instant: 0, threePpeok: 0, nagari: 0, poktan: 0, shake: 0, skip: 0, go: 0, aiPoktan: 0 }
     for (let seed = 1; seed <= ROUNDS_PER_STRATEGY; seed++) {
       dealSeeded(seed)
       const d = strategies(seededRandom(seed * 7919))[name]
@@ -32,7 +32,7 @@ describe('seeded full-round simulation', () => {
       if (final.history.some(h => h.who !== 0 && h.lines[0]?.startsWith('💣'))) stats.aiPoktan++
     }
     // Every way a round can end actually occurred across the seeds
-    expect(stats.natural + stats.stop + stats.aiStop + stats.instant).toBe(ROUNDS_PER_STRATEGY)
+    expect(stats.natural + stats.stop + stats.aiStop + stats.instant + stats.threePpeok).toBe(ROUNDS_PER_STRATEGY)
     expect(stats.aiStop).toBeGreaterThan(0)
     if (name !== 'passive') expect(stats.poktan + stats.shake).toBeGreaterThan(0)
     console.info(`[${name}]`, JSON.stringify(stats))
@@ -92,7 +92,7 @@ describe('seeded full-round simulation — 3 and 4 participants', () => {
 
   for (const participants of [3, 4]) {
     it.each(names)(`${participants} participants, strategy "%s": every round follows the rules`, name => {
-      const stats = { natural: 0, stop: 0, aiStop: 0, instant: 0, nagari: 0, poktan: 0, go: 0, aiWins: 0 }
+      const stats = { natural: 0, stop: 0, aiStop: 0, instant: 0, threePpeok: 0, nagari: 0, poktan: 0, go: 0, aiWins: 0 }
       for (let seed = 1; seed <= ROUNDS; seed++) {
         dealSeeded(seed + 1000 * participants, participants)
         const d = strategies(seededRandom(seed * 104729))[name]
@@ -103,7 +103,7 @@ describe('seeded full-round simulation — 3 and 4 participants', () => {
         if (typeof final.winner === 'number' && final.winner !== 0) stats.aiWins++
         for (const a of ['poktan', 'go'] as const) if (actions.includes(a)) stats[a]++
       }
-      expect(stats.natural + stats.stop + stats.aiStop + stats.instant).toBe(ROUNDS)
+      expect(stats.natural + stats.stop + stats.aiStop + stats.instant + stats.threePpeok).toBe(ROUNDS)
       // Both AI seats get to win and to stop
       expect(stats.aiStop).toBeGreaterThan(0)
       expect(stats.aiWins).toBeGreaterThan(0)
