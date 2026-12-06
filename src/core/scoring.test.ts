@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { calcScore, cardValue, applyGoMultiplier, applyShakeMultiplier, finaliseScore, applyLoserPenalties, comboProgress } from './scoring'
+import { calcScore, cardValue, applyGoMultiplier, applyShakeMultiplier, finaliseScore, applyLoserPenalties, comboProgress, collectFromLosers } from './scoring'
 import { DECK, CardType } from './cards'
 
 const c = (id: number) => DECK.find(card => card.id === id)!
@@ -412,5 +412,42 @@ describe('comboProgress', () => {
   it('marks completed combos as done', () => {
     const rows = comboProgress([card(5), card(13), card(30)])
     expect(rows.find(r => r.key === 'godori')?.done).toBe(true)
+  })
+})
+
+// ─────────────────────────────────────────────
+// 폭탄 doubling and 3-player 고박
+// ─────────────────────────────────────────────
+describe('finaliseScore: 폭탄', () => {
+  it('one 폭탄 doubles the score, two quadruple it', () => {
+    const one = finaliseScore(7, 0, 0, [], 1)
+    expect(one.finalScore).toBe(14)
+    expect(one.breakdown).toContainEqual(expect.objectContaining({ key: 'poktan_bonus', n: 2, pts: 7 }))
+    expect(finaliseScore(7, 0, 0, [], 2).finalScore).toBe(28)
+  })
+  it('stacks with GO and 흔들기', () => {
+    // 7 + 1 GO = 8, ×2 shake = 16, ×2 폭탄 = 32
+    const r = finaliseScore(7, 1, 1, [], 1)
+    expect(r.finalScore).toBe(32)
+    expect(r.breakdown.reduce((t, b) => t + b.pts, 7)).toBe(32)
+  })
+})
+
+describe('collectFromLosers: 3 at the table', () => {
+  // Winner: 삼광 (3). Both losers hold a bright and 6+ pi → no 광박/피박
+  const winner = [c(1), c(9), c(29)]
+  const safe = (bright: number) => [c(bright), c(3), c(4), c(7), c(8), c(11), c(12)]
+  const bd = calcScore(winner).breakdown
+
+  it('each loser pays the winner\'s score', () => {
+    const r = collectFromLosers(3, bd, winner, [{ id: 1, captured: safe(41), goCount: 0 }, { id: 2, captured: safe(45), goCount: 0 }])
+    expect(r.finalScore).toBe(6)
+  })
+  it('고박: a loser who called GO doesn\'t double, but is named as paying every share', () => {
+    const r = collectFromLosers(3, bd, winner, [{ id: 1, captured: safe(41), goCount: 1 }, { id: 2, captured: safe(45), goCount: 0 }])
+    expect(r.finalScore).toBe(6)
+    expect(r.breakdown.filter(b => b.key === 'gobak')).toHaveLength(0)
+    expect(r.breakdown).toContainEqual(expect.objectContaining({ key: 'gobak_all', pts: 0, from: 1 }))
+    expect(r.breakdown.reduce((t, b) => t + b.pts, 0)).toBe(r.finalScore)
   })
 })

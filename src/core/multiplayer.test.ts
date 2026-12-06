@@ -125,6 +125,17 @@ describe('three players: rules', () => {
     expect(api().session.leader).toBe(1)
   })
 
+  it('an AI with three cards of a month (none on the field) shakes before it plays', () => {
+    // AI 1 holds all of Jan except one in the pile; no Jan card on the field
+    position({ turn: 1, hands: [[27], [1, 2, 3, 21], [25]], field: [10], pile: [33, 34, 35, 36, 37, 38, 39, 40, 42] })
+    api().playAiTurn()
+    const ai = st().players[1]
+    expect(ai.shakeCount).toBe(1)
+    expect(ai.shakenMonths).toEqual([1])
+    expect(st().lastExp!.who).toBe(1)
+    expect(st().lastExp!.lines.join(' ')).toMatch(/흔들기/)
+  })
+
   it('an AI calls GO early in the round while everyone else is far behind', () => {
     const pile = [33, 34, 35, 36, 37, 38, 39, 40, 42]
     position({ turn: 1, hands: [[27, 28], [9, 14], [25, 26]], captured: [[], [1, 29], []], field: [10], pile })

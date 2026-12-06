@@ -47,7 +47,9 @@ Press **?** in the top-right corner for the in-app rules reference.
 | `npm run dev` | Start the Vite dev server |
 | `npm run build` | Type-check + production build |
 | `npm run preview` | Preview production build locally |
-| `npm test` | Run unit tests (Vitest, 219 tests) |
+| `npm test` | Run unit tests (Vitest), incl. ~2,400 simulated rounds checked move by move |
+| `npm run coverage` | Unit tests with a coverage report for the game logic (`src/core`) |
+| `SIM_ROUNDS=5000 npx vitest run src/core/simulation.test.ts` | Long simulation run (default 300 rounds per strategy), e.g. before a release |
 | `node scripts/gen-icons.cjs` | Regenerate PWA icons from the hwatu SVG |
 
 ---

@@ -278,18 +278,40 @@ export function checkTransition(prev: GameState, next: GameState, action: Action
 }
 
 // ── Round driver ──────────────────────────────────────────────────────────────
+/** Rule events a round went through, read off the state changes */
+export type RuleEvent = 'ppeok' | 'ppeokTake' | 'ownPpeok' | 'sweep' | 'aiGo' | 'aiShake'
+
 export interface RoundLog {
   final: GameState
   actions: Action[]
+  events: Set<RuleEvent>
+}
+
+function ruleEvents(s: GameState, next: GameState, events: Set<RuleEvent>): void {
+  const mover = s.turn
+  if (next.players.some((p, i) => p.ppeoks > s.players[i].ppeoks)) events.add('ppeok')
+  for (const [m, owner] of Object.entries(s.ppeokBy)) {
+    if (!(m in next.ppeokBy)) {
+      events.add('ppeokTake')
+      if (owner === mover) events.add('ownPpeok')
+    }
+  }
+  if (s.field.length > 0 && next.field.length === 0) events.add('sweep')
+  next.players.forEach((p, i) => {
+    if (i === HUMAN) return
+    if (p.goCount > s.players[i].goCount) events.add('aiGo')
+    if (p.shakeCount > s.players[i].shakeCount) events.add('aiShake')
+  })
 }
 
 /** Play the current store round to the end, checking every action. */
 export function playToEnd(d: Decision, ctx: string, maxActions = 120): RoundLog {
   const actions: Action[] = []
+  const events = new Set<RuleEvent>()
   checkState(store().state, `${ctx} deal`)
   for (let i = 0; i < maxActions; i++) {
     const s = store().state
-    if (s.phase === GamePhase.GAME_OVER) return { final: s, actions }
+    if (s.phase === GamePhase.GAME_OVER) return { final: s, actions, events }
     let action: Action
     const api = store()
     if (s.phase === GamePhase.GOSTOP) {
@@ -312,6 +334,7 @@ export function playToEnd(d: Decision, ctx: string, maxActions = 120): RoundLog 
     if (next === s) fail(`${action} was ignored by the store`, `${ctx} #${i}`)
     actions.push(action)
     checkTransition(s, next, action, `${ctx} #${i} ${action}`)
+    ruleEvents(s, next, events)
   }
   fail(`round did not finish within ${maxActions} actions`, ctx)
 }

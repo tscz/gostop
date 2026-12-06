@@ -2,6 +2,7 @@ import { describe, it, expect, afterAll } from 'vitest'
 import { useGameStore } from '../store/gameStore'
 import { setRandom, seededRandom } from './deck'
 import { dealSeeded, playToEnd, strategies } from '../test/simulate'
+import type { RuleEvent } from '../test/simulate'
 import i18n from '../i18n'
 
 // Full rounds through the real store, seeded so any failure replays exactly.
@@ -17,6 +18,20 @@ const ROUNDS_PER_STRATEGY = Number(env.SIM_ROUNDS ?? 300)
 
 afterAll(() => { setRandom(null); void i18n.changeLanguage('en') })
 
+// How many rounds went through each rule event, per table size (all strategies)
+const RULE_EVENTS: RuleEvent[] = ['ppeok', 'ppeokTake', 'ownPpeok', 'sweep', 'aiGo', 'aiShake']
+const eventRounds: Record<number, Record<RuleEvent, number>> = {}
+function tally(participants: number, events: Set<RuleEvent>) {
+  const t = (eventRounds[participants] ??= Object.fromEntries(RULE_EVENTS.map(e => [e, 0])) as Record<RuleEvent, number>)
+  for (const e of events) t[e]++
+}
+/** Every rule event occurred in the simulated rounds, so the invariants were checked on it */
+function expectEveryRuleEvent(participants: number) {
+  const t = eventRounds[participants]
+  console.info(`[${participants}p rule events]`, JSON.stringify(t))
+  for (const e of RULE_EVENTS) expect(t[e], `${e} never occurred with ${participants} participants`).toBeGreaterThan(0)
+}
+
 describe('seeded full-round simulation', () => {
   const names = Object.keys(strategies(Math.random))
 
@@ -25,7 +40,8 @@ describe('seeded full-round simulation', () => {
     for (let seed = 1; seed <= ROUNDS_PER_STRATEGY; seed++) {
       dealSeeded(seed)
       const d = strategies(seededRandom(seed * 7919))[name]
-      const { final, actions } = playToEnd(d, `strategy=${name} seed=${seed}`)
+      const { final, actions, events } = playToEnd(d, `strategy=${name} seed=${seed}`)
+      tally(2, events)
       stats[final.endReason ?? 'natural']++
       if (final.isNagari) stats.nagari++
       for (const a of ['poktan', 'shake', 'skip', 'go'] as const) if (actions.includes(a)) stats[a]++
@@ -36,6 +52,10 @@ describe('seeded full-round simulation', () => {
     expect(stats.aiStop).toBeGreaterThan(0)
     if (name !== 'passive') expect(stats.poktan + stats.shake).toBeGreaterThan(0)
     console.info(`[${name}]`, JSON.stringify(stats))
+  })
+
+  it('the rounds went through every rule event (뻑, 뻑 먹기, 자뻑, 싹쓸이, AI GO, AI shake)', () => {
+    expectEveryRuleEvent(2)
   })
 
   it('a 20-round session carries Nagari multipliers and totals correctly', () => {
@@ -96,7 +116,8 @@ describe('seeded full-round simulation — 3 and 4 participants', () => {
       for (let seed = 1; seed <= ROUNDS; seed++) {
         dealSeeded(seed + 1000 * participants, participants)
         const d = strategies(seededRandom(seed * 104729))[name]
-        const { final, actions } = playToEnd(d, `p=${participants} strategy=${name} seed=${seed}`)
+        const { final, actions, events } = playToEnd(d, `p=${participants} strategy=${name} seed=${seed}`)
+        tally(participants, events)
         expect(final.players).toHaveLength(3)
         stats[final.endReason ?? 'natural']++
         if (final.isNagari) stats.nagari++
@@ -108,6 +129,10 @@ describe('seeded full-round simulation — 3 and 4 participants', () => {
       expect(stats.aiStop).toBeGreaterThan(0)
       expect(stats.aiWins).toBeGreaterThan(0)
       console.info(`[${participants}p ${name}]`, JSON.stringify(stats))
+    })
+
+    it(`${participants} participants: the rounds went through every rule event`, () => {
+      expectEveryRuleEvent(participants)
     })
   }
 

@@ -147,6 +147,18 @@ describe('applyTurn — draw card', () => {
     expect(own.lastExp?.lines).toContain('coachOwnPpeok')
   })
 
+  it('자뻑 with the pile card: your own 뻑 pile taken by the flipped card takes 2 junk', () => {
+    const state = makeState({
+      playerHand: [c(5)], field: [c(1), c(2), c(3), c(21)], drawPile: [c(4)],
+      aiCaptured: [c(7), c(8), c(11)], ppeokBy: { 1: 0 },
+    })
+    const next = applyTurn(state, c(5), false, t)
+    expect(next.playerCaptured.filter(x => x.month === 1)).toHaveLength(4)
+    expect(next.aiCaptured).toHaveLength(1)
+    expect(next.ppeokBy).toEqual({})
+    expect(next.lastExp?.lines).toContain('coachOwnPpeok')
+  })
+
   it('the pile card can take a 뻑 pile too', () => {
     const state = makeState({
       playerHand: [c(5)], field: [c(1), c(2), c(3)], drawPile: [c(4)], aiCaptured: [c(7)], ppeokBy: { 1: 1 },
@@ -534,6 +546,16 @@ describe('detectPoktan', () => {
 // ─── applyPoktan ──────────────────────────────────────────────────────────────
 
 describe('applyPoktan', () => {
+  it('counts the 폭탄 on the seat, so a win is doubled later', () => {
+    const jan1 = c(1), jan2 = c(2), jan3 = c(3), jan4 = c(4)
+    const state = makeState({
+      playerHand: [jan1, jan2, jan3, c(5)], aiHand: [c(9)], field: [jan4, c(21)], drawPile: [c(25), c(26)],
+      pendingPoktan: { handCards: [jan1, jan2, jan3], fieldCard: jan4 },
+    })
+    const next = applyPoktan(state, false, t)
+    expect(next._seats?.[0].poktans).toBe(1)
+  })
+
   function makePoktanState(overrides: Partial<GameState> = {}): GameState {
     // Player has 3 Jan cards in hand; 1 Jan card on field
     const jan1 = c(1), jan2 = c(2), jan3 = c(3), jan4 = c(4)
