@@ -23,7 +23,7 @@ import { participantLabel, participantName, participantStyle } from '../lib/part
 
 const HINTS_PER_ROUND = 3
 // Breakdown entries that are multipliers/penalties, not combos worth celebrating
-const NON_COMBO_KEYS = new Set(['go_bonus', 'shake_bonus', 'gobak', 'gwangbak', 'pibak', 'nagari_bonus', 'bomb', 'each_pays'])
+const NON_COMBO_KEYS = new Set(['go_bonus', 'shake_bonus', 'gobak', 'gwangbak', 'pibak', 'nagari_bonus', 'bomb', 'each_pays', 'poktan_bonus', 'meongtta', 'gobak_all', 'three_ppeok'])
 
 // Move pacing (ms). One table so the feel can be tuned in one place.
 const T = {
@@ -332,6 +332,7 @@ export default function GameBoard() {
         ? t('endAiStopNamed').replace('{{name}}', nameOf(g.winner))
         : t('endAiStop'))
     : g.endReason === 'instant' ? t('endInstant')
+    : g.endReason === 'threePpeok' ? t('endThreePpeok')
     : t('endNatural')
 
   // Cards on the table but not yet in state leave the hand/AI row/pile right away
@@ -660,17 +661,14 @@ export default function GameBoard() {
             >
               <div className="text-center">
                 <p className="text-4xl mb-1">
-                  {g.isNagari ? '🔄'
+                  {g.isNagari || g.winner === null ? '🔄'
                     : g.winner === HUMAN ? '🎉'
-                    : typeof g.winner === 'number' ? participantStyle(g.players[g.winner].id).emoji
-                    : '🤝'}
+                    : participantStyle(g.players[g.winner].id).emoji}
                 </p>
                 <p className="text-yellow-300 text-xl font-black">
-                  {g.isNagari
+                  {g.isNagari || g.winner === null
                     ? t('nagariDraw')
-                    : typeof g.winner === 'number'
-                      ? `${t('winner')}: ${participantName(g.players[g.winner].id, participants, t)} · ${g.players[g.winner].score}${t('pts')}`
-                      : t('draw')}
+                    : `${t('winner')}: ${participantName(g.players[g.winner].id, participants, t)} · ${g.players[g.winner].score}${t('pts')}`}
                 </p>
                 <p className="text-white/75 text-sm mt-1">{endReasonText}</p>
               </div>
@@ -723,12 +721,10 @@ export default function GameBoard() {
                 {session.rounds.map(r => (
                   <div key={r.round} className="flex items-center gap-2 text-[11px]">
                     <span className="text-white/30 w-5">R{r.round}</span>
-                    {r.isNagari ? (
+                    {r.isNagari || r.winner === null ? (
                       <span className="text-purple-300/70 flex-1">🔄 {t('nagariShort')}</span>
-                    ) : typeof r.winner === 'number' ? (
-                      <span className={`${participantStyle(r.winner).accent} opacity-70 flex-1`}>{participantStyle(r.winner).emoji} +{r.score}{t('pts')}</span>
                     ) : (
-                      <span className="text-white/40 flex-1">{t('draw')}</span>
+                      <span className={`${participantStyle(r.winner).accent} opacity-70 flex-1`}>{participantStyle(r.winner).emoji} +{r.score}{t('pts')}</span>
                     )}
                   </div>
                 ))}

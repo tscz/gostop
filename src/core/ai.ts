@@ -1,6 +1,7 @@
 import { CardType } from './cards'
 import { cardValue } from './scoring'
 import { HUMAN } from './gameState'
+import { goStopThreshold } from './rules'
 import type { GameState } from './gameState'
 import type { Card } from './cards'
 
@@ -29,6 +30,19 @@ export function selectAiCard(state: GameState): Card {
   }
 
   return best ?? hand[0]
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AI GO / STOP — after reaching the threshold, the AI risks a GO only
+// early in the round (8+ cards left in the pile), at most twice, and only
+// while every opponent is far from the threshold. Otherwise it stops.
+// ═══════════════════════════════════════════════════════════════
+export function aiWantsGo(state: GameState, seat: number): boolean {
+  const threshold = goStopThreshold(state.players.length)
+  const me = state.players[seat]
+  return me.goCount < 2
+    && state.drawPile.length >= 8
+    && state.players.every((p, i) => i === seat || p.score < threshold / 2)
 }
 
 // ═══════════════════════════════════════════════════════════════

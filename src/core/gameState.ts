@@ -76,6 +76,8 @@ export interface Seat {
   shakeCount: number
   shakenMonths: number[]   // months already shaken this round (once each)
   skips: number            // post-poktan bonus draws left
+  poktans: number          // 폭탄 declared this round (each doubles a win)
+  ppeoks: number           // 뻑 made this round (the third wins: 3뻑)
 }
 
 export const HUMAN = 0
@@ -95,14 +97,15 @@ export interface GameState {
   pendingChoose: PendingChoose | null
   pendingPoktan: PendingPoktan | null   // for the seat that moves next
   pendingShake: PendingShake[]          // only ever offered to you
+  ppeokBy: Record<number, number>       // month → seat that made the 뻑 still on the field
   message: string
-  winner: number | 'draw' | null        // seat index
+  winner: number | null                 // seat index
   _hadTwoMatches: boolean
   // #9 — nagari
   isNagari: boolean
   nagariMultiplier: number  // ×1 normally; doubles with each consecutive nagari
   // Why the round ended — drives the result panel copy
-  endReason: 'stop' | 'aiStop' | 'natural' | 'instant' | null
+  endReason: 'stop' | 'aiStop' | 'natural' | 'instant' | 'threePpeok' | null
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -110,7 +113,7 @@ export interface GameState {
 // ═══════════════════════════════════════════════════════════════
 export interface RoundResult {
   round: number
-  winner: number | 'draw' | null  // participant id
+  winner: number | null  // participant id
   score: number                   // the winner's score
   isNagari: boolean
 }
@@ -121,4 +124,5 @@ export interface SessionState {
   totals: number[]       // by participant id
   rounds: RoundResult[]
   nagariMultiplier: number  // pending multiplier to carry into next game
+  leader: number            // participant id who leads the next round (the last winner)
 }

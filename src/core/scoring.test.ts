@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { calcScore, cardValue, applyGoMultiplier, applyShakeMultiplier, finaliseScore, applyLoserPenalties, comboProgress } from './scoring'
+import { calcScore, cardValue, applyGoMultiplier, applyShakeMultiplier, finaliseScore, applyLoserPenalties, comboProgress, collectFromLosers } from './scoring'
 import { DECK, CardType } from './cards'
 
 const c = (id: number) => DECK.find(card => card.id === id)!
@@ -10,7 +10,7 @@ const c = (id: number) => DECK.find(card => card.id === id)!
 // Plain ribbons: 14=Apr, 18=May, 26=Jul
 // Blue ribbons: 22=Jun, 34=Sep, 38=Oct
 // Double junk: 43=Nov, 48=Dec
-// countsAsDoublePi: 17=May(Tane), 33=Sep(Tane)
+// countsAsDoublePi: 33=Sep(국진, animal or double junk); 17=May is a plain animal
 
 // ─────────────────────────────────────────────
 // applyLoserPenalties
@@ -118,8 +118,11 @@ describe('cardValue', () => {
   it('returns 25 for animal', () => {
     expect(cardValue(c(5))).toBe(25)
   })
-  it('returns 14 for countsAsDoublePi animal', () => {
-    expect(cardValue(c(17))).toBe(14)
+  it('returns 14 for the September animal (국진, also a double junk)', () => {
+    expect(cardValue(c(33))).toBe(14)
+  })
+  it('returns 25 for the May animal (a plain animal)', () => {
+    expect(cardValue(c(17))).toBe(25)
   })
   it('returns 14 for ribbon', () => {
     expect(cardValue(c(2))).toBe(14)
@@ -152,11 +155,11 @@ describe('applyGoMultiplier', () => {
   it('3 GOs → score × 2', () => {
     expect(applyGoMultiplier(10, 3)).toBe(20)
   })
-  it('4 GOs → score × 2 × 3 = ×6', () => {
-    expect(applyGoMultiplier(10, 4)).toBe(60)
+  it('4 GOs → score × 4', () => {
+    expect(applyGoMultiplier(10, 4)).toBe(40)
   })
-  it('5 GOs → score × 2 × 3 × 4 = ×24', () => {
-    expect(applyGoMultiplier(10, 5)).toBe(240)
+  it('5 GOs → score × 8', () => {
+    expect(applyGoMultiplier(10, 5)).toBe(80)
   })
 })
 
@@ -321,11 +324,30 @@ describe('calcScore', () => {
       expect(kkeus!.pts).toBe(1)
       expect(points).toBeGreaterThanOrEqual(1)
     })
-    it('countsAsDoublePi animals do NOT count towards kkeus', () => {
-      // May(17) and Sep(33) count as double-pi, not animals
+    it('the May animal is a plain animal and counts towards kkeus', () => {
       const { breakdown } = calcScore([c(5), c(13), c(17), c(25), c(37)])
-      const kkeus = breakdown.find(b => b.key === 'kkeus')
-      expect(kkeus).toBeUndefined() // only 4 real animals
+      expect(breakdown.find(b => b.key === 'kkeus')?.pts).toBe(1)
+    })
+    it('the September animal counts as an animal when that scores more', () => {
+      // 4 animals + 국진 = 5 animals (1 pt); as junk it would only add 2 pi (0 pt)
+      const { points, breakdown } = calcScore([c(5), c(13), c(25), c(37), c(33)])
+      expect(points).toBe(1)
+      expect(breakdown.find(b => b.key === 'kkeus')).toBeDefined()
+    })
+    it('the September animal counts as double junk when that scores more', () => {
+      // 4 animals + 국진 + 9 junk: as animal 1 + 0 = 1 pt; as double junk 0 + 11 pi = 2 pt
+      const junk = [3, 4, 7, 8, 11, 12, 15, 16, 19].map(c)
+      const { points, breakdown } = calcScore([c(5), c(13), c(25), c(37), c(33), ...junk])
+      expect(points).toBe(2)
+      expect(breakdown.find(b => b.key === 'kkeus')).toBeUndefined()
+      expect(breakdown.find(b => b.key === 'pi')?.pts).toBe(2)
+    })
+    it('멍따: seven or more animals double the score', () => {
+      const animals = [5, 13, 17, 21, 25, 30, 37].map(c)
+      const raw = calcScore(animals)
+      expect(raw.breakdown.find(b => b.key === 'kkeus')?.pts).toBe(3)
+      const fin = finaliseScore(raw.points, 0, 0, raw.breakdown)
+      expect(fin.breakdown.map(b => b.key)).toContain('meongtta')
     })
   })
 
@@ -349,9 +371,9 @@ describe('calcScore', () => {
       const { points } = calcScore(cards)
       expect(points).toBe(1)
     })
-    it('countsAsDoublePi animal counts as 2 pi', () => {
-      // 8 junks + May Tane (id:17, countsAsDoublePi) = 10 pi → bonus
-      const cards = [c(3), c(4), c(7), c(8), c(11), c(12), c(15), c(16), c(17)]
+    it('the September animal can count as 2 pi', () => {
+      // 8 junks + 국진 (id:33) = 10 pi → bonus
+      const cards = [c(3), c(4), c(7), c(8), c(11), c(12), c(15), c(16), c(33)]
       const { points } = calcScore(cards)
       expect(points).toBe(1)
     })
@@ -390,5 +412,42 @@ describe('comboProgress', () => {
   it('marks completed combos as done', () => {
     const rows = comboProgress([card(5), card(13), card(30)])
     expect(rows.find(r => r.key === 'godori')?.done).toBe(true)
+  })
+})
+
+// ─────────────────────────────────────────────
+// 폭탄 doubling and 3-player 고박
+// ─────────────────────────────────────────────
+describe('finaliseScore: 폭탄', () => {
+  it('one 폭탄 doubles the score, two quadruple it', () => {
+    const one = finaliseScore(7, 0, 0, [], 1)
+    expect(one.finalScore).toBe(14)
+    expect(one.breakdown).toContainEqual(expect.objectContaining({ key: 'poktan_bonus', n: 2, pts: 7 }))
+    expect(finaliseScore(7, 0, 0, [], 2).finalScore).toBe(28)
+  })
+  it('stacks with GO and 흔들기', () => {
+    // 7 + 1 GO = 8, ×2 shake = 16, ×2 폭탄 = 32
+    const r = finaliseScore(7, 1, 1, [], 1)
+    expect(r.finalScore).toBe(32)
+    expect(r.breakdown.reduce((t, b) => t + b.pts, 7)).toBe(32)
+  })
+})
+
+describe('collectFromLosers: 3 at the table', () => {
+  // Winner: 삼광 (3). Both losers hold a bright and 6+ pi → no 광박/피박
+  const winner = [c(1), c(9), c(29)]
+  const safe = (bright: number) => [c(bright), c(3), c(4), c(7), c(8), c(11), c(12)]
+  const bd = calcScore(winner).breakdown
+
+  it('each loser pays the winner\'s score', () => {
+    const r = collectFromLosers(3, bd, winner, [{ id: 1, captured: safe(41), goCount: 0 }, { id: 2, captured: safe(45), goCount: 0 }])
+    expect(r.finalScore).toBe(6)
+  })
+  it('고박: a loser who called GO doesn\'t double, but is named as paying every share', () => {
+    const r = collectFromLosers(3, bd, winner, [{ id: 1, captured: safe(41), goCount: 1 }, { id: 2, captured: safe(45), goCount: 0 }])
+    expect(r.finalScore).toBe(6)
+    expect(r.breakdown.filter(b => b.key === 'gobak')).toHaveLength(0)
+    expect(r.breakdown).toContainEqual(expect.objectContaining({ key: 'gobak_all', pts: 0, from: 1 }))
+    expect(r.breakdown.reduce((t, b) => t + b.pts, 0)).toBe(r.finalScore)
   })
 })

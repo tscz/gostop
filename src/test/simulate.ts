@@ -6,7 +6,7 @@ import { GamePhase, HUMAN } from '../core/gameState'
 import { DECK, MONTHS } from '../core/cards'
 import { calcScore, cardValue } from '../core/scoring'
 import { suggestPlayerCard } from '../core/ai'
-import { initState, detectShake, detectPoktan, goStopThreshold } from '../core/rules'
+import { initState, detectShake, detectPoktan, goStopThreshold, canStop } from '../core/rules'
 import en from '../i18n/en.json'
 import { seededRandom, setRandom, countByMonth, DEAL_SIZES } from '../core/deck'
 import type { GameState } from '../core/gameState'
@@ -125,7 +125,6 @@ export function checkState(s: GameState, ctx: string): void {
     if (c > 3) fail(`${c} cards of month ${m} on the field`, ctx)
   }
   if (s.players.some(p => p.skips < 0)) fail('negative skip counter', ctx)
-  if (s.players.some((p, i) => i !== HUMAN && (p.goCount || p.shakeCount))) fail('an AI seat called GO or shook', ctx)
   if (s.phase === GamePhase.GOSTOP && s.turn !== HUMAN) fail('GO/STOP decision but turn is not yours', ctx)
 
   if (s.phase !== GamePhase.GAME_OVER) {
@@ -148,8 +147,15 @@ export function checkState(s: GameState, ctx: string): void {
       if (pk.fieldCard.month !== m || !s.field.some(f => f.id === pk.fieldCard.id)) fail('pendingPoktan field card missing', ctx)
     }
     const you = me(s)
-    if (you.shakeCount !== you.shakenMonths.length || new Set(you.shakenMonths).size !== you.shakenMonths.length) {
-      fail(`shakeCount ${you.shakeCount} but shaken months [${you.shakenMonths}]`, ctx)
+    s.players.forEach((p, i) => {
+      if (p.shakeCount !== p.shakenMonths.length || new Set(p.shakenMonths).size !== p.shakenMonths.length) {
+        fail(`seat ${i}: shakeCount ${p.shakeCount} but shaken months [${p.shakenMonths}]`, ctx)
+      }
+    })
+    // A 뻑 pile is three cards of its month on the field
+    for (const [m, seat] of Object.entries(s.ppeokBy)) {
+      if (s.field.filter(f => f.month === Number(m)).length !== 3) fail(`뻑 of month ${m} without three cards on the field`, ctx)
+      if (seat < 0 || seat >= n) fail(`뻑 of month ${m} owned by seat ${seat}`, ctx)
     }
     for (const sh of s.pendingShake) {
       const m = sh.handCards[0].month
@@ -169,18 +175,14 @@ export function checkState(s: GameState, ctx: string): void {
       const sum = p.breakdown.reduce((t, b) => t + b.pts, 0)
       if (p.score !== sum) fail(`seat ${i} final score ${p.score} ≠ breakdown sum ${sum}`, ctx)
     })
-    if (s.isNagari && s.winner !== null) fail('nagari with a winner', ctx)
-    if (typeof s.winner === 'number') {
-      const w = s.winner
-      if (s.players.some((p, i) => i !== w && p.score >= s.players[w].score)) fail(`seat ${w} wins without the highest score`, ctx)
-    }
+    if (s.isNagari !== (s.winner === null)) fail(`isNagari=${s.isNagari} but winner ${s.winner}`, ctx)
+    if (s.isNagari && s.endReason !== 'natural') fail(`Nagari after ${s.endReason}`, ctx)
+    if (s.winner !== null && s.players[s.winner].score < 1) fail(`seat ${s.winner} wins with ${s.players[s.winner].score} points`, ctx)
     if (s.endReason === 'natural') {
       // Every turn was used: all hands and the pile are empty
       if (s.players.some(p => p.hand.length) || s.drawPile.length) {
         fail(`natural end with cards left (hands ${s.players.map(p => p.hand.length)}, pile ${s.drawPile.length})`, ctx)
       }
-      const nagari = s.players.every(p => p.goCount === 0 && p.score < threshold)
-      if (nagari !== s.isNagari) fail(`isNagari=${s.isNagari} but scores ${s.players.map(p => p.score).join(':')}, GO ${me(s).goCount}`, ctx)
     }
   }
 }
@@ -208,7 +210,8 @@ export function checkTransition(prev: GameState, next: GameState, action: Action
       const lost = minus(p.captured, q.captured)
       if (minus(q.captured, p.captured).length) fail(`seat ${i} gained captured cards on seat ${mover}'s turn`, ctx)
       if (lost.some(c => !isJunk(c))) fail('stole a non-junk card', ctx)
-      if (lost.length > 2) fail(`stole ${lost.length} cards from seat ${i} in one move`, ctx)
+      // At most: 뻑 먹기 by hand and by pile card (2 each when it's your own 뻑) + 싹쓸이
+      if (lost.length > 5) fail(`stole ${lost.length} cards from seat ${i} in one move`, ctx)
       stolen = [...stolen, ...lost]
     })
     if (minus(stolen, gained).length) fail('stolen card went missing', ctx)
@@ -251,10 +254,20 @@ export function checkTransition(prev: GameState, next: GameState, action: Action
   if (moverIsAI && prev.players[mover].hand.length === 0 && prev.players[mover].skips > 0) {
     if (next.players[mover].skips !== prev.players[mover].skips - 1) fail('AI bonus draw did not use a skip', ctx)
   }
-  if (next.endReason === 'aiStop') {
-    const raw = calcScore(next.players[mover].captured).points
-    if (raw < goStopThreshold(n)) fail(`AI stopped with only ${raw} points`, ctx)
-    if (next.winner !== mover) fail('the AI that stopped did not win', ctx)
+  // Who wins: whoever calls STOP; at a natural end the last mover if it may
+  // stop (raw score, GO rule), otherwise Nagari; 3뻑 wins at once
+  const rawSeat = (i: number) => {
+    const p = next.players[i]
+    return { ...p, score: calcScore(p.captured).points }
+  }
+  if (next.phase === GamePhase.GAME_OVER) {
+    const expectWinner = next.endReason === 'aiStop' || next.endReason === 'threePpeok' ? mover
+      : next.endReason === 'stop' ? HUMAN
+      : next.endReason === 'natural' ? (canStop(rawSeat(mover), n) ? mover : null)
+      : next.winner
+    if (next.winner !== expectWinner) fail(`${next.endReason} end: winner ${next.winner}, expected ${expectWinner}`, ctx)
+    if (next.endReason === 'aiStop' && !canStop(rawSeat(mover), n)) fail('AI stopped without being allowed to', ctx)
+    if (next.endReason === 'threePpeok' && next.players[mover].ppeoks < 3) fail('3뻑 win with fewer than 3 뻑', ctx)
   }
 
   if (action === 'shake') {
@@ -265,18 +278,40 @@ export function checkTransition(prev: GameState, next: GameState, action: Action
 }
 
 // ── Round driver ──────────────────────────────────────────────────────────────
+/** Rule events a round went through, read off the state changes */
+export type RuleEvent = 'ppeok' | 'ppeokTake' | 'ownPpeok' | 'sweep' | 'aiGo' | 'aiShake'
+
 export interface RoundLog {
   final: GameState
   actions: Action[]
+  events: Set<RuleEvent>
+}
+
+function ruleEvents(s: GameState, next: GameState, events: Set<RuleEvent>): void {
+  const mover = s.turn
+  if (next.players.some((p, i) => p.ppeoks > s.players[i].ppeoks)) events.add('ppeok')
+  for (const [m, owner] of Object.entries(s.ppeokBy)) {
+    if (!(m in next.ppeokBy)) {
+      events.add('ppeokTake')
+      if (owner === mover) events.add('ownPpeok')
+    }
+  }
+  if (s.field.length > 0 && next.field.length === 0) events.add('sweep')
+  next.players.forEach((p, i) => {
+    if (i === HUMAN) return
+    if (p.goCount > s.players[i].goCount) events.add('aiGo')
+    if (p.shakeCount > s.players[i].shakeCount) events.add('aiShake')
+  })
 }
 
 /** Play the current store round to the end, checking every action. */
 export function playToEnd(d: Decision, ctx: string, maxActions = 120): RoundLog {
   const actions: Action[] = []
+  const events = new Set<RuleEvent>()
   checkState(store().state, `${ctx} deal`)
   for (let i = 0; i < maxActions; i++) {
     const s = store().state
-    if (s.phase === GamePhase.GAME_OVER) return { final: s, actions }
+    if (s.phase === GamePhase.GAME_OVER) return { final: s, actions, events }
     let action: Action
     const api = store()
     if (s.phase === GamePhase.GOSTOP) {
@@ -299,6 +334,7 @@ export function playToEnd(d: Decision, ctx: string, maxActions = 120): RoundLog 
     if (next === s) fail(`${action} was ignored by the store`, `${ctx} #${i}`)
     actions.push(action)
     checkTransition(s, next, action, `${ctx} #${i} ${action}`)
+    ruleEvents(s, next, events)
   }
   fail(`round did not finish within ${maxActions} actions`, ctx)
 }

@@ -67,28 +67,38 @@ const SPECIAL_RULES = {
   en: [
     {
       name: '뻑 Ppeok', color: 'text-blue-400',
-      trigger: 'Drawn card matches 2 field cards of the same month',
-      effect: 'All 3 cards stay on the field until the 4th is played',
+      trigger: 'Your hand card matches 1 field card, and the pile card you flip is the 3rd of that month',
+      effect: 'You take nothing: all 3 cards stay on the field. Three 뻑 in one round (3뻑) win at once (10 points)',
+    },
+    {
+      name: '뻑 먹기 Taking a Ppeok', color: 'text-cyan-400',
+      trigger: 'You play or flip the 4th card of a month while its other 3 lie on the field',
+      effect: 'Capture all 4 cards + steal 1 junk; 2 junk if it was your own 뻑 (자뻑)',
     },
     {
       name: '촉 Chok', color: 'text-yellow-400',
-      trigger: 'Hand card had no match, but drawn card did',
-      effect: 'Steal 1 junk card from your opponent',
+      trigger: 'Your hand card had no match, and the pile card you flip matches it',
+      effect: 'Take both + steal 1 junk card from your opponent',
     },
     {
       name: '따닥 Ttadak', color: 'text-orange-400',
-      trigger: 'Drawn card matches 3 field cards of the same month',
+      trigger: 'Your hand card matches 2 field cards, and the pile card is the 4th of that month',
       effect: 'Capture all 4 cards + steal 1 junk',
     },
     {
-      name: '싹쓸이 Sa-ssak', color: 'text-purple-400',
-      trigger: 'Played hand card matches all 3 remaining field cards of the same month',
-      effect: 'Capture all 4 cards + steal 1 junk',
+      name: '싹쓸이 Sweep', color: 'text-purple-400',
+      trigger: 'After your move the field is empty',
+      effect: 'Steal 1 junk',
+    },
+    {
+      name: '2 matches', color: 'text-emerald-400',
+      trigger: 'A card matches 2 field cards of its month',
+      effect: 'With a hand card you choose which one to take; the flipped pile card takes the more valuable one',
     },
     {
       name: '폭탄 Poktan', color: 'text-red-400',
       trigger: 'You hold 3 hand cards of the same month and 1 is on the field — declare at the start of your turn',
-      effect: 'Play all 3 at once: capture all 4 cards + steal 1 junk, then flip the pile as usual. You get 2 bonus draws (Skip) later for the extra cards you played',
+      effect: 'Play all 3 at once: capture all 4 cards + steal 1 junk, then flip the pile as usual. You get 2 bonus draws (Skip) later for the extra cards you played. If you win the round, your score doubles',
     },
     {
       name: '흔들기 Shake', color: 'text-fuchsia-400',
@@ -96,36 +106,51 @@ const SPECIAL_RULES = {
       effect: 'Show the 3 cards to your opponent. No card is played and you keep your turn. If you win the round your score is doubled (×2, shaking twice ×4); if you lose, nothing happens. The only cost is that your opponent knows your cards, which this AI ignores, so here it is always worth it. If that month later lands on the field, the same 3 cards become a Poktan',
     },
     {
+      name: '총통 Chongtong', color: 'text-amber-400',
+      trigger: 'All 4 cards of one month are dealt into your hand',
+      effect: 'Instant win: 10 points from every opponent',
+    },
+    {
       name: '3–4 Players', color: 'text-sky-400',
       trigger: 'You chose 2 or 3 opponents on the title screen',
-      effect: 'Three play at once: 7 cards each, 6 on the field, 21 in the pile, and GO/STOP from 3 points (instead of 7). Steals (Chok, Ttadak, Sweep, Poktan) take 1 junk from every opponent. The winner collects from each loser separately, each with their own penalties. With 3 opponents one AI sits out each round, taking turns; you always play',
+      effect: 'Three play at once: 7 cards each, 6 on the field, 21 in the pile, and GO/STOP from 3 points (instead of 7). Steals (Chok, Ttadak, Sweep, Poktan) take 1 junk from every opponent. The winner collects from each loser separately, each with their own penalties; a loser who called GO pays every loser\'s share instead of paying double (고박). With 3 opponents one AI sits out each round, taking turns; you always play',
     },
   ],
   de: [
     {
       name: '뻑 Ppeok', color: 'text-blue-400',
-      trigger: 'Gezogene Karte trifft 2 gleiche Tischkarten',
-      effect: 'Alle 3 Karten bleiben auf dem Tisch bis zur 4.',
+      trigger: 'Deine Handkarte trifft 1 Tischkarte, und die aufgedeckte Stapelkarte ist die 3. dieses Monats',
+      effect: 'Du nimmst nichts: alle 3 Karten bleiben liegen. Drei 뻑 in einer Runde (3뻑) gewinnen sofort (10 Punkte)',
+    },
+    {
+      name: '뻑 먹기 Ppeok nehmen', color: 'text-cyan-400',
+      trigger: 'Du spielst oder deckst die 4. Karte eines Monats auf, dessen 3 andere auf dem Tisch liegen',
+      effect: 'Alle 4 Karten nehmen + 1 Pi stehlen; 2 Pi, wenn es dein eigener 뻑 war (자뻑)',
     },
     {
       name: '촉 Chok', color: 'text-yellow-400',
-      trigger: 'Handkarte hatte kein Match, gezogene Karte schon',
-      effect: '1 Junk vom Gegner stehlen',
+      trigger: 'Deine Handkarte hatte kein Match, und die aufgedeckte Stapelkarte passt zu ihr',
+      effect: 'Beide nehmen + 1 Junk vom Gegner stehlen',
     },
     {
       name: '따닥 Ttadak', color: 'text-orange-400',
-      trigger: 'Gezogene Karte trifft 3 gleiche Tischkarten',
+      trigger: 'Deine Handkarte trifft 2 Tischkarten, und die Stapelkarte ist die 4. dieses Monats',
       effect: 'Alle 4 Karten nehmen + 1 Junk stehlen',
     },
     {
-      name: '싹쓸이 Sa-ssak', color: 'text-purple-400',
-      trigger: 'Gespielte Handkarte trifft alle 3 verbleibenden Tischkarten gleichen Monats',
-      effect: 'Alle 4 Karten nehmen + 1 Junk stehlen',
+      name: '싹쓸이 Abräumen', color: 'text-purple-400',
+      trigger: 'Nach deinem Zug ist der Tisch leer',
+      effect: '1 Pi stehlen',
+    },
+    {
+      name: '2 Treffer', color: 'text-emerald-400',
+      trigger: 'Eine Karte trifft 2 Tischkarten ihres Monats',
+      effect: 'Mit der Handkarte wählst du, welche du nimmst; die aufgedeckte Stapelkarte nimmt die wertvollere',
     },
     {
       name: '폭탄 Poktan', color: 'text-red-400',
       trigger: '3 Handkarten gleichen Monats + 1 Tischkarte — am Zuganfang deklarieren',
-      effect: 'Alle 3 auf einmal spielen: alle 4 Karten nehmen + 1 Pi stehlen, danach wie üblich vom Stapel ziehen. Für die extra gespielten Karten bekommst du später 2 Gratis-Züge (Überspringen)',
+      effect: 'Alle 3 auf einmal spielen: alle 4 Karten nehmen + 1 Pi stehlen, danach wie üblich vom Stapel ziehen. Für die extra gespielten Karten bekommst du später 2 Gratis-Züge (Überspringen). Gewinnst du die Runde, verdoppeln sich deine Punkte',
     },
     {
       name: '흔들기 Schütteln', color: 'text-fuchsia-400',
@@ -133,36 +158,51 @@ const SPECIAL_RULES = {
       effect: 'Zeige dem Gegner die 3 Karten. Es wird keine Karte gespielt und du bleibst am Zug. Gewinnst du die Runde, verdoppeln sich deine Punkte (×2, zweimal geschüttelt ×4); verlierst du, passiert nichts. Einziger Nachteil: der Gegner kennt deine Karten – diese KI nutzt das nicht, hier lohnt es sich also immer. Landet später eine Karte dieses Monats auf dem Tisch, werden dieselben 3 Karten zum Poktan',
     },
     {
+      name: '총통 Chongtong', color: 'text-amber-400',
+      trigger: 'Alle 4 Karten eines Monats werden dir ausgeteilt',
+      effect: 'Sofortsieg: 10 Punkte von jedem Gegner',
+    },
+    {
       name: '3–4 Spieler', color: 'text-sky-400',
       trigger: 'Auf dem Startbildschirm 2 oder 3 Gegner gewählt',
-      effect: 'Es spielen drei gleichzeitig: je 7 Karten, 6 auf dem Tisch, 21 im Stapel, GO/STOP schon ab 3 Punkten (statt 7). Beim Stehlen (Chok, Ttadak, Abräumen, Poktan) gibt jeder Gegner 1 Pi ab. Der Gewinner kassiert von jedem Verlierer einzeln, jeweils mit dessen eigenen Strafen. Bei 3 Gegnern setzt pro Runde reihum eine KI aus; du spielst immer mit',
+      effect: 'Es spielen drei gleichzeitig: je 7 Karten, 6 auf dem Tisch, 21 im Stapel, GO/STOP schon ab 3 Punkten (statt 7). Beim Stehlen (Chok, Ttadak, Abräumen, Poktan) gibt jeder Gegner 1 Pi ab. Der Gewinner kassiert von jedem Verlierer einzeln, jeweils mit dessen eigenen Strafen; wer GO gesagt hat und verliert, zahlt statt doppelt für alle Verlierer (고박). Bei 3 Gegnern setzt pro Runde reihum eine KI aus; du spielst immer mit',
     },
   ],
   ko: [
     {
       name: '뻑', color: 'text-blue-400',
-      trigger: '뽑은 카드가 같은 달 바닥 카드 2장과 매칭',
-      effect: '3장 모두 4번째 카드가 올 때까지 바닥에 남음',
+      trigger: '낸 패가 바닥 1장과 맞았는데 뒤집은 패가 같은 달 세 번째',
+      effect: '아무것도 못 먹고 3장이 바닥에 남음. 한 판에 3뻑이면 즉시 승리 (10점)',
     },
     {
-      name: '촉', color: 'text-yellow-400',
-      trigger: '손패는 매칭 없었는데 뽑은 카드가 매칭',
-      effect: '상대에게서 피 1장을 가져옴',
+      name: '뻑 먹기', color: 'text-cyan-400',
+      trigger: '바닥의 뻑 3장에 같은 달 네 번째 패를 내거나 뒤집음',
+      effect: '4장 모두 획득 + 피 1장 빼앗기, 자뻑이면 피 2장',
+    },
+    {
+      name: '쪽', color: 'text-yellow-400',
+      trigger: '낸 패가 매칭이 없었는데 뒤집은 패가 그 패와 맞음',
+      effect: '두 장 획득 + 상대에게서 피 1장을 가져옴',
     },
     {
       name: '따닥', color: 'text-orange-400',
-      trigger: '뽑은 카드가 같은 달 바닥 카드 3장과 매칭',
+      trigger: '낸 패가 바닥 2장과 맞고 뒤집은 패가 같은 달 네 번째',
       effect: '4장 모두 획득 + 피 1장 빼앗기',
     },
     {
       name: '싹쓸이', color: 'text-purple-400',
-      trigger: '낸 패가 같은 달 바닥 카드 3장 모두와 매칭',
-      effect: '4장 모두 획득 + 피 1장 빼앗기',
+      trigger: '내 차례가 끝났을 때 바닥이 비어 있음',
+      effect: '피 1장 빼앗기',
+    },
+    {
+      name: '두 장 매칭', color: 'text-emerald-400',
+      trigger: '같은 달 바닥 패 2장과 맞음',
+      effect: '낸 패는 어느 것을 먹을지 고르고, 뒤집은 패는 더 좋은 패를 먹음',
     },
     {
       name: '폭탄', color: 'text-red-400',
       trigger: '손패 3장이 바닥 카드 1장과 같은 달 — 턴 시작 시 선언',
-      effect: '3장을 한 번에 내서 4장 모두 획득 + 피 1장 빼앗기, 이후 평소처럼 더미에서 뒤집기. 추가로 낸 패 대신 나중에 2번 무료로 뒤집기(건너뛰기)',
+      effect: '3장을 한 번에 내서 4장 모두 획득 + 피 1장 빼앗기, 이후 평소처럼 더미에서 뒤집기. 추가로 낸 패 대신 나중에 2번 무료로 뒤집기(건너뛰기). 이번 판을 이기면 점수 2배',
     },
     {
       name: '흔들기', color: 'text-fuchsia-400',
@@ -170,9 +210,14 @@ const SPECIAL_RULES = {
       effect: '상대에게 3장을 보여줍니다. 패를 내지 않고 계속 내 차례입니다. 이번 판을 이기면 점수 2배 (두 번 흔들면 4배), 지면 아무 일도 없습니다. 상대가 내 패를 안다는 것이 유일한 단점인데 이 AI는 이를 이용하지 않으므로 항상 이득입니다. 나중에 그 달 패가 바닥에 깔리면 같은 3장으로 폭탄을 할 수 있습니다',
     },
     {
+      name: '총통', color: 'text-amber-400',
+      trigger: '같은 달 4장이 모두 손패로 들어옴',
+      effect: '즉시 승리: 상대마다 10점',
+    },
+    {
       name: '3~4인 게임', color: 'text-sky-400',
       trigger: '시작 화면에서 상대 2명 또는 3명 선택',
-      effect: '세 명이 함께 칩니다: 각 7장, 바닥 6장, 더미 21장, 3점부터 고/스톱 (7점 대신). 피를 빼앗을 때 (쪽, 따닥, 싹쓸이, 폭탄) 상대 모두에게서 1장씩 가져옵니다. 이긴 사람은 진 사람 각각에게서 따로 받으며, 박도 각자 따로 계산합니다. 상대가 3명이면 판마다 AI 한 명이 돌아가며 쉽니다 (광 팔기). 나는 항상 참여합니다',
+      effect: '세 명이 함께 칩니다: 각 7장, 바닥 6장, 더미 21장, 3점부터 고/스톱 (7점 대신). 피를 빼앗을 때 (쪽, 따닥, 싹쓸이, 폭탄) 상대 모두에게서 1장씩 가져옵니다. 이긴 사람은 진 사람 각각에게서 따로 받으며, 박도 각자 따로 계산합니다. 고를 부르고 진 사람은 두 배 대신 모든 패자의 몫을 혼자 냅니다 (고박). 상대가 3명이면 판마다 AI 한 명이 돌아가며 쉽니다 (광 팔기). 나는 항상 참여합니다',
     },
   ],
 }
@@ -186,7 +231,7 @@ const MONTH_NAMES_EN = ['January','February','March','April','May','June','July'
 const MONTH_NAMES_DE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']
 
 // animal: null → card lives in djunk column; show ¹ in animal column
-// Dec ribbon (id 47) is a ribbon card but doesn't count toward ribbon scoring — ² marker
+// Dec ribbon (id 47) counts toward 띠 but toward no 단 set — ² marker
 const SUIT_DATA: Array<{
   m: number
   bright: number[]
@@ -201,7 +246,7 @@ const SUIT_DATA: Array<{
   { m:  2, bright: [],   animal: [5],  ribbon: [6],  ribbonNote: false, junk: [7, 8],   junkNote: [],   djunk: [] },
   { m:  3, bright: [9],  animal: [],   ribbon: [10], ribbonNote: false, junk: [11, 12], junkNote: [],   djunk: [] },
   { m:  4, bright: [],   animal: [13], ribbon: [14], ribbonNote: false, junk: [15, 16], junkNote: [],   djunk: [] },
-  { m:  5, bright: [],   animal: null, ribbon: [18], ribbonNote: false, junk: [19, 20], junkNote: [],   djunk: [17] },
+  { m:  5, bright: [],   animal: [17], ribbon: [18], ribbonNote: false, junk: [19, 20], junkNote: [],   djunk: [] },
   { m:  6, bright: [],   animal: [21], ribbon: [22], ribbonNote: false, junk: [23, 24], junkNote: [],   djunk: [] },
   { m:  7, bright: [],   animal: [25], ribbon: [26], ribbonNote: false, junk: [27, 28], junkNote: [],   djunk: [] },
   { m:  8, bright: [29], animal: [30], ribbon: [],   ribbonNote: false, junk: [31, 32], junkNote: [],   djunk: [] },
@@ -221,8 +266,8 @@ const SUIT_TABLE_LABELS = {
     junk: '피|Junk',
     djunk: '쌍피|2× Junk',
     notes: [
-      '¹ May & Sep Animal cards count as 쌍피 (double junk) for scoring.',
-      '² The December ribbon doesn\'t count toward any ribbon score.',
+      '¹ The September animal (국진) counts as an animal or as 쌍피 (double junk), whichever scores more.',
+      '² The December ribbon counts toward 띠 (5+ ribbons) but belongs to no 단 set.',
     ],
   },
   de: {
@@ -234,8 +279,8 @@ const SUIT_TABLE_LABELS = {
     junk: '피|Pi',
     djunk: '쌍피|2× Pi',
     notes: [
-      '¹ Mai- & Sep-Tierkarte zählt als 쌍피 (Doppel-Junk) in der Wertung.',
-      '² Das Dezember-Band zählt für keine Band-Wertung.',
+      '¹ Das September-Tier (국진) zählt als Tier oder als 쌍피 (Doppel-Pi), je nachdem, was mehr Punkte bringt.',
+      '² Das Dezember-Band zählt für 띠 (ab 5 Bändern), gehört aber zu keinem 단-Set.',
     ],
   },
   ko: {
@@ -247,8 +292,8 @@ const SUIT_TABLE_LABELS = {
     junk: '피',
     djunk: '쌍피',
     notes: [
-      '¹ 5월·9월 끗은 쌍피(피×2)로 계산됩니다.',
-      '² 12월 띠는 띠 점수에 포함되지 않습니다.',
+      '¹ 9월 국진은 끗 또는 쌍피 중 점수가 더 높은 쪽으로 계산됩니다.',
+      '² 12월 띠는 띠 점수(5장 이상)에는 포함되지만 단에는 속하지 않습니다.',
     ],
   },
 }
@@ -392,7 +437,7 @@ function HowToTab({ lang }: { lang: Lang }) {
           {[
             ['1 Tischkarte gleichen Monats', '→ beide nehmen'],
             ['2 Tischkarten gleichen Monats', '→ eine auswählen, die andere bleibt'],
-            ['3 Tischkarten gleichen Monats', '→ alle 4 nehmen + 1 Junk stehlen (Sa-ssak)'],
+            ['3 Tischkarten gleichen Monats', '→ alle 4 nehmen + 1 Pi stehlen (뻑 먹기)'],
             ['Kein Match', '→ Karte bleibt auf dem Tisch'],
           ].map(([a, b]) => (
             <li key={a} className="flex gap-2 text-slate-300">
@@ -424,8 +469,8 @@ function HowToTab({ lang }: { lang: Lang }) {
             ['1× GO', '+1 Bonuspunkt', false],
             ['2× GO', '+2 Bonuspunkte', false],
             ['3× GO', 'Punkte × 2', true],
-            ['4× GO', 'Punkte × 6', true],
-            ['5× GO', 'Punkte × 24', true],
+            ['4× GO', 'Punkte × 4', true],
+            ['5× GO', 'Punkte × 8', true],
           ].map(([label, effect, orange]) => (
             <div key={label as string} className="flex justify-between items-center py-1 border-b border-slate-800/50 last:border-0">
               <span className="text-slate-400 text-xs">{label}</span>
@@ -433,7 +478,7 @@ function HowToTab({ lang }: { lang: Lang }) {
             </div>
           ))}
         </div>
-        <p className="text-slate-500 text-xs mt-2">Die KI ruft automatisch STOP, wenn sie in Führung liegt.</p>
+        <p className="text-slate-500 text-xs mt-2">Wer STOP sagt, gewinnt die Runde, auch wenn ein anderer mehr Punkte hat. Nach einem GO darfst du erst wieder STOP sagen, wenn du neue Punkte gemacht hast. Sagt jemand GO und verliert, zahlt er doppelt (고박). Die KI sagt früh in der Runde auch GO, wenn alle anderen weit zurückliegen. Sind alle Karten gespielt, gewinnt der letzte Spieler, falls er STOP sagen dürfte, sonst ist es Nagari. Der Gewinner beginnt die nächste Runde.</p>
       </Section>
     </div>
   )
@@ -456,7 +501,7 @@ function HowToTab({ lang }: { lang: Lang }) {
           {[
             ['같은 달 바닥 카드 1장', '→ 두 장 모두 획득'],
             ['같은 달 바닥 카드 2장', '→ 한 장 선택, 나머지는 바닥에'],
-            ['같은 달 바닥 카드 3장', '→ 4장 모두 획득 + 피 1장 빼앗기 (싹쓸이)'],
+            ['같은 달 바닥 카드 3장', '→ 4장 모두 획득 + 피 1장 빼앗기 (뻑 먹기)'],
             ['매칭 없음', '→ 카드가 바닥에 남음'],
           ].map(([a, b]) => (
             <li key={a} className="flex gap-2 text-slate-300">
@@ -488,8 +533,8 @@ function HowToTab({ lang }: { lang: Lang }) {
             ['1× 고', '+1 보너스 점수', false],
             ['2× 고', '+2 보너스 점수', false],
             ['3× 고', '점수 × 2', true],
-            ['4× 고', '점수 × 6', true],
-            ['5× 고', '점수 × 24', true],
+            ['4× 고', '점수 × 4', true],
+            ['5× 고', '점수 × 8', true],
           ].map(([label, effect, orange]) => (
             <div key={label as string} className="flex justify-between items-center py-1 border-b border-slate-800/50 last:border-0">
               <span className="text-slate-400 text-xs">{label}</span>
@@ -497,7 +542,7 @@ function HowToTab({ lang }: { lang: Lang }) {
             </div>
           ))}
         </div>
-        <p className="text-slate-500 text-xs mt-2">AI는 자신이 앞서고 있을 때 자동으로 스톱을 선언합니다.</p>
+        <p className="text-slate-500 text-xs mt-2">스톱을 외친 사람이 이깁니다 — 다른 사람의 점수가 더 높아도 마찬가지입니다. 고를 부른 뒤에는 점수가 더 나야 다시 스톱할 수 있습니다. 고를 부르고 지면 두 배(고박)를 냅니다. AI도 판 초반에 다른 사람들이 크게 뒤처져 있으면 고를 부릅니다. 패를 모두 내면 마지막으로 낸 사람이 스톱할 수 있는 경우 이기고, 아니면 나가리입니다. 이긴 사람이 다음 판을 먼저 시작합니다.</p>
       </Section>
     </div>
   )
@@ -521,7 +566,7 @@ function HowToTab({ lang }: { lang: Lang }) {
           {[
             ['1 field card of the same month', '→ capture both'],
             ['2 field cards of the same month', '→ choose one; the other stays'],
-            ['3 field cards of the same month', '→ capture all 4 + steal 1 junk (Sa-ssak)'],
+            ['3 field cards of the same month', '→ capture all 4 + steal 1 junk (뻑 먹기)'],
             ['No match', '→ your card stays on the field'],
           ].map(([a, b]) => (
             <li key={a} className="flex gap-2 text-slate-300">
@@ -553,8 +598,8 @@ function HowToTab({ lang }: { lang: Lang }) {
             ['1× GO', '+1 bonus point', false],
             ['2× GO', '+2 bonus points', false],
             ['3× GO', 'score × 2', true],
-            ['4× GO', 'score × 6', true],
-            ['5× GO', 'score × 24', true],
+            ['4× GO', 'score × 4', true],
+            ['5× GO', 'score × 8', true],
           ].map(([label, effect, orange]) => (
             <div key={label as string} className="flex justify-between items-center py-1 border-b border-slate-800/50 last:border-0">
               <span className="text-slate-400 text-xs">{label}</span>
@@ -562,7 +607,7 @@ function HowToTab({ lang }: { lang: Lang }) {
             </div>
           ))}
         </div>
-        <p className="text-slate-500 text-xs mt-2">The AI calls STOP automatically when it is in the lead.</p>
+        <p className="text-slate-500 text-xs mt-2">Whoever calls STOP wins the round, even if someone else has more points. After a GO you may only stop again once you have scored more. Call GO and lose, and you pay double (고박). The AI calls GO too, early in a round while everyone else is far behind. When all cards are played, the last player to move wins if they could call STOP; otherwise it is Nagari. The winner leads the next round.</p>
       </Section>
     </div>
   )
@@ -601,25 +646,25 @@ function ScoringTab({ lang }: { lang: Lang }) {
       godori: '+5 points — capture the Animal cards from February, April, and August.',
       ribbonExtra: '5 or more ribbons total: +1 point per ribbon above 4.',
       animals: '5 or more Animal cards: +1 point per animal above 4.',
-      animalsNote: 'The May and September Animals (bridge and sake cup) count as double-junk (피×2) instead of Animals for this bonus.',
+      animalsNote: 'The September Animal (sake cup, 국진) counts as an Animal or as double junk (피×2), whichever scores more. 멍따: 7 or more Animals double your score.',
       junk: '10 or more junk points: +1 point per junk above 9.',
-      junkNote: 'Regular junk = 1 pi · Double-junk cards (Nov & Dec) = 2 pi · May & Sep Animals = 2 pi (counted here, not as animals)',
+      junkNote: 'Regular junk = 1 pi · Double-junk cards (Nov & Dec) = 2 pi · the September Animal = 2 pi when that scores more'
     },
     de: {
       godori: '+5 Punkte — fange die Tier-Karten von Februar, April und August.',
       ribbonExtra: '5 oder mehr Bänder gesamt: +1 Punkt pro Band über 4.',
       animals: '5 oder mehr Tier-Karten: +1 Punkt pro Tier über 4.',
-      animalsNote: 'Mai- und September-Tier (Brücke und Sake-Schale) zählen als Doppel-Junk (피×2), nicht als Tier.',
+      animalsNote: 'Das September-Tier (Sake-Schale, 국진) zählt als Tier oder als Doppel-Pi (피×2), je nachdem, was mehr Punkte bringt. 멍따: ab 7 Tieren verdoppeln sich deine Punkte.',
       junk: '10 oder mehr Junk-Punkte: +1 Punkt pro Junk über 9.',
-      junkNote: 'Normaler Junk = 1 pi · Doppel-Junk (Nov & Dez) = 2 pi · Mai & Sep Tier = 2 pi (hier gezählt, nicht als Tier)',
+      junkNote: 'Normaler Junk = 1 pi · Doppel-Junk (Nov & Dez) = 2 pi · September-Tier = 2 pi, wenn das mehr Punkte bringt'
     },
     ko: {
       godori: '+5점 — 2월, 4월, 8월의 끗 카드를 획득하세요.',
       ribbonExtra: '띠 5장 이상: 4장 초과 1장당 +1점.',
       animals: '끗 5장 이상: 4장 초과 1장당 +1점.',
-      animalsNote: '5월·9월 끗은 쌍피로 계산되어 끗 보너스에 포함되지 않습니다.',
+      animalsNote: '9월 국진은 끗 또는 쌍피 중 점수가 더 높은 쪽으로 계산됩니다. 멍따: 끗 7장 이상이면 점수 2배.',
       junk: '피 10점 이상: 9점 초과 1점당 +1점.',
-      junkNote: '일반 피 = 1pi · 쌍피(11월·12월) = 2pi · 5월·9월 끗 = 2pi (피로 계산)',
+      junkNote: '일반 피 = 1pi · 쌍피(11월·12월) = 2pi · 9월 국진 = 점수가 더 높으면 2pi'
     },
   }
 

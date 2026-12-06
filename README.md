@@ -22,8 +22,9 @@ No backend. Runs entirely in the browser — installable as a PWA.
 - **1–3 AI opponents** — classic 2-player 맞고, or 3 at the table (GO/STOP from 3 points); with 3 opponents one AI sits out each round in turn
 - **Animated score panel** — highlights 광박, 고박, 피박 and combo breakdowns
 - **Session scoreboard** — tracks wins across multiple rounds
-- **Special rules** — nagari (draw), 광쪽박, post-poktan skip
-- **Loser penalties** — 광박 ×2, 고박 ×2, 피박 ×1 multipliers
+- **Special rules** — 뻑 / 뻑 먹기 / 자뻑 / 3뻑, 쪽, 따닥, 싹쓸이, 폭탄 (×2), 흔들기 (×2), 총통, 멍따, nagari, post-poktan skip
+- **Loser penalties** — 광박 ×2, 고박 ×2, 피박 ×2 (3 at the table: the GO caller pays for every loser)
+- **Standard GO/STOP flow** — whoever calls STOP wins, the AI calls GO and shakes too, GO ×2 / ×4 / ×8 from the 3rd GO, the winner leads the next round
 - **Multilingual** — full EN / DE / KO translations, switchable in-app
 - **PWA** — installable on Android; works offline after first visit
 
@@ -46,7 +47,9 @@ Press **?** in the top-right corner for the in-app rules reference.
 | `npm run dev` | Start the Vite dev server |
 | `npm run build` | Type-check + production build |
 | `npm run preview` | Preview production build locally |
-| `npm test` | Run unit tests (Vitest, 219 tests) |
+| `npm test` | Run unit tests (Vitest), incl. ~2,400 simulated rounds checked move by move |
+| `npm run coverage` | Unit tests with a coverage report for the game logic (`src/core`) |
+| `SIM_ROUNDS=5000 npx vitest run src/core/simulation.test.ts` | Long simulation run (default 300 rounds per strategy), e.g. before a release |
 | `node scripts/gen-icons.cjs` | Regenerate PWA icons from the hwatu SVG |
 
 ---

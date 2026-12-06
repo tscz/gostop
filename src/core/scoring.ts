@@ -10,11 +10,22 @@ export interface ScoreResult {
   breakdown: ScoreBreakdown[]
 }
 
+// The September animal (국진) counts as 끗 or as 쌍피, whichever scores more
+// (on a tie it stays 쌍피).
 export function calcScore(captured: Card[]): ScoreResult {
+  const asPi = scoreWith(captured, true)
+  if (!captured.some(c => c.countsAsDoublePi)) return asPi
+  const asAnimal = scoreWith(captured, false)
+  return asAnimal.points > asPi.points ? asAnimal : asPi
+}
+
+function scoreWith(captured: Card[], dualAsPi: boolean): ScoreResult {
   const brights = captured.filter(c => c.type === CardType.BRIGHT)
-  const animals = captured.filter(c => c.type === CardType.ANIMAL && !c.countsAsDoublePi)
-  const ribbons = captured.filter(c => c.type === CardType.RIBBON && c.month !== 12)
-  const pi = piCount(captured)
+  const animals = captured.filter(c => c.type === CardType.ANIMAL && !(dualAsPi && c.countsAsDoublePi))
+  // Every ribbon counts towards 띠, the December (rain) ribbon included; it
+  // just belongs to none of the three ribbon sets
+  const ribbons = captured.filter(c => c.type === CardType.RIBBON)
+  const pi = piCount(captured, dualAsPi)
 
   let points = 0
   const breakdown: ScoreBreakdown[] = []
@@ -75,7 +86,7 @@ export function calcScore(captured: Card[]): ScoreResult {
 
   // Pi
   const piCards = captured.filter(
-    c => c.type === CardType.JUNK || c.type === CardType.DOUBLE_JUNK || c.countsAsDoublePi,
+    c => c.type === CardType.JUNK || c.type === CardType.DOUBLE_JUNK || (dualAsPi && c.countsAsDoublePi),
   )
   if (pi >= 10) {
     const b = pi - 9
@@ -105,15 +116,28 @@ export function finaliseScore(
   goCount: number,
   shakeCount: number,
   breakdown: ScoreBreakdown[],
+  poktanCount = 0,
 ): { finalScore: number; breakdown: ScoreBreakdown[] } {
   const goScore = applyGoMultiplier(rawScore, goCount)
-  const finalScore = applyShakeMultiplier(goScore, shakeCount)
+  const shakeScore = applyShakeMultiplier(goScore, shakeCount)
+  // 폭탄 doubles like a shake
+  const poktanScore = applyShakeMultiplier(shakeScore, poktanCount)
+  // 멍따: 7 or more animals doubles the score
+  const kkeus = breakdown.find(b => b.key === 'kkeus')
+  const meongtta = (kkeus?.n ?? 0) >= 7
+  const finalScore = meongtta ? poktanScore * 2 : poktanScore
   let bd = breakdown
   if (goCount > 0) {
     bd = [...bd, { key: 'go_bonus', emoji: '🔥', label: `GO ×${goCount} bonus`, n: goCount, pts: goScore - rawScore }]
   }
   if (shakeCount > 0) {
-    bd = [...bd, { key: 'shake_bonus', emoji: '👋', label: `흔들기 ×${Math.pow(2, shakeCount)} bonus`, n: Math.pow(2, shakeCount), pts: finalScore - goScore }]
+    bd = [...bd, { key: 'shake_bonus', emoji: '👋', label: `흔들기 ×${Math.pow(2, shakeCount)} bonus`, n: Math.pow(2, shakeCount), pts: shakeScore - goScore }]
+  }
+  if (poktanCount > 0) {
+    bd = [...bd, { key: 'poktan_bonus', emoji: '💣', label: `폭탄 ×${Math.pow(2, poktanCount)} bonus`, n: Math.pow(2, poktanCount), pts: poktanScore - shakeScore }]
+  }
+  if (meongtta) {
+    bd = [...bd, { key: 'meongtta', emoji: '🦋', label: '멍따 7+ Animals ×2', pts: finalScore - poktanScore }]
   }
   return { finalScore, breakdown: bd }
 }
@@ -188,12 +212,17 @@ export function collectFromLosers(
     const [l] = losers
     return applyLoserPenalties(winnerScore, winnerBreakdown, winnerCaptured, l.captured, l.goCount)
   }
+  // With 3+ players 고박 doesn't double: the loser who called GO pays every
+  // loser's share alone (shown as a line worth 0 extra points)
   let total = 0
   const penalties: ScoreBreakdown[] = []
   for (const l of losers) {
-    const paid = applyLoserPenalties(winnerScore, winnerBreakdown, winnerCaptured, l.captured, l.goCount)
+    const paid = applyLoserPenalties(winnerScore, winnerBreakdown, winnerCaptured, l.captured, 0)
     total += paid.finalScore
     penalties.push(...paid.breakdown.slice(winnerBreakdown.length).map(b => ({ ...b, from: l.id })))
+  }
+  for (const l of losers.filter(x => x.goCount > 0)) {
+    penalties.push({ key: 'gobak_all', emoji: '🔄', label: '고박 Called GO: pays for every loser', pts: 0, from: l.id })
   }
   const extra = winnerScore * (losers.length - 1)
   const breakdown = [...winnerBreakdown]
@@ -237,21 +266,17 @@ export function cardValue(card: Card | null | undefined): number {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// GO MULTIPLIER — official rules
+// GO MULTIPLIER
 // 1 GO  → +1 bonus point
 // 2 GOs → +2 bonus points
 // 3 GOs → score × 2
-// 4 GOs → score × 2 × 3  (= ×6)
-// 5 GOs → score × 2 × 3 × 4  (= ×24)  etc.
+// 4 GOs → score × 4, 5 GOs → × 8 … (every GO from the 3rd doubles)
 // ═══════════════════════════════════════════════════════════════
 export function applyGoMultiplier(rawScore: number, goCount: number): number {
   if (goCount === 0) return rawScore
   if (goCount === 1) return rawScore + 1
   if (goCount === 2) return rawScore + 2
-  // 3rd GO doubles, each subsequent GO multiplies by one more integer
-  let score = rawScore * 2
-  for (let i = 4; i <= goCount; i++) score *= i - 1
-  return score
+  return rawScore * Math.pow(2, goCount - 2)
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -267,9 +292,10 @@ export interface ComboProgress {
   done: boolean
 }
 
-export function piCount(captured: Card[]): number {
+/** Pi value of a pile; the September animal counts as 쌍피 unless `dualAsPi` is false */
+export function piCount(captured: Card[], dualAsPi = true): number {
   return captured.reduce((s, c) => {
-    if (c.type === CardType.DOUBLE_JUNK || c.countsAsDoublePi) return s + 2
+    if (c.type === CardType.DOUBLE_JUNK || (dualAsPi && c.countsAsDoublePi)) return s + 2
     if (c.type === CardType.JUNK) return s + 1
     return s
   }, 0)
@@ -278,7 +304,7 @@ export function piCount(captured: Card[]): number {
 export function comboProgress(captured: Card[]): ComboProgress[] {
   const brights = captured.filter(c => c.type === CardType.BRIGHT).length
   const animals = captured.filter(c => c.type === CardType.ANIMAL && !c.countsAsDoublePi).length
-  const ribbons = captured.filter(c => c.type === CardType.RIBBON && c.month !== 12)
+  const ribbons = captured.filter(c => c.type === CardType.RIBBON)
   const godori = captured.filter(c => [2, 4, 8].includes(c.month) && c.type === CardType.ANIMAL).length
   const rib = (t: string) => ribbons.filter(c => c.ribbonType === t).length
   const rows: Array<[string, string, number, number]> = [

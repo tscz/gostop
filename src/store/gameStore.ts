@@ -1,9 +1,8 @@
 import { create } from 'zustand'
 import i18n from '../i18n'
 import { GamePhase, HUMAN } from '../core/gameState'
-import { initState, applyTurn, applyPoktan, applyShake, applySkipTurn, endRound, goStopThreshold } from '../core/rules'
-import { finaliseScore } from '../core/scoring'
-import { selectAiCard } from '../core/ai'
+import { initState, applyTurn, applyPoktan, applyShake, applySkipTurn, endRound, canStop, detectShake } from '../core/rules'
+import { selectAiCard, aiWantsGo } from '../core/ai'
 import type { GameState, PendingShake, SessionState, RoundResult, Seat } from '../core/gameState'
 import type { Card } from '../core/cards'
 
@@ -35,18 +34,13 @@ export function newSession(participants = 2, nagariMultiplier = 1): SessionState
     totals: Array.from({ length: participants }, () => 0),
     rounds: [],
     nagariMultiplier,
+    leader: 0,
   }
 }
 
 // Helper to get current translation function
 function getT() {
   return (key: string) => i18n.t(key)
-}
-
-// A seat's score with its GO and shake multipliers applied — what it would
-// be worth if the round ended now
-function effectiveScore(p: Seat): number {
-  return finaliseScore(p.score, p.goCount, p.shakeCount, p.breakdown).finalScore
 }
 
 const updateSeat = (players: Seat[], i: number, change: Partial<Seat>) =>
@@ -142,7 +136,8 @@ export const useGameStore = create<GameStore>((set) => ({
       if (prev.phase !== GamePhase.GOSTOP) return store
 
       const { goCount, shakeCount } = prev.players[HUMAN]
-      const ge = endRound(prev.players, prev.nagariMultiplier, false)
+      // Whoever calls STOP wins the round
+      const ge = endRound(prev.players, prev.nagariMultiplier, { stopper: HUMAN })
       const pts = ge.players[HUMAN].score
 
       return {
@@ -180,7 +175,7 @@ export const useGameStore = create<GameStore>((set) => ({
       const session = store.session
       if (s.phase !== GamePhase.GAME_OVER) {
         return {
-          state: initState({ nagariMultiplier: session.nagariMultiplier, participants: session.participants, round: session.round }),
+          state: initState({ nagariMultiplier: session.nagariMultiplier, participants: session.participants, round: session.round, leader: session.leader }),
           session,
         }
       }
@@ -188,7 +183,7 @@ export const useGameStore = create<GameStore>((set) => ({
       const winnerSeat = typeof s.winner === 'number' ? s.players[s.winner] : null
       const roundResult: RoundResult = {
         round: session.round,
-        winner: winnerSeat ? winnerSeat.id : s.winner === 'draw' ? 'draw' : null,
+        winner: winnerSeat ? winnerSeat.id : null,
         score: winnerSeat?.score ?? 0,
         isNagari: s.isNagari,
       }
@@ -198,9 +193,14 @@ export const useGameStore = create<GameStore>((set) => ({
         totals: session.totals.map((v, id) => (winnerSeat?.id === id ? v + winnerSeat.score : v)),
         rounds: [...session.rounds, roundResult],
         nagariMultiplier: newNagariMultiplier,
+        // The winner leads the next round; after a Nagari the leader stays
+        leader: winnerSeat?.id ?? session.leader,
       }
       return {
-        state: initState({ nagariMultiplier: newNagariMultiplier, participants: session.participants, round: newSessionState.round }),
+        state: initState({
+          nagariMultiplier: newNagariMultiplier, participants: session.participants,
+          round: newSessionState.round, leader: newSessionState.leader,
+        }),
         session: newSessionState,
       }
     })
@@ -215,37 +215,65 @@ export const useGameStore = create<GameStore>((set) => ({
 
   playAiTurn: () => {
     set(store => {
-      const prev = store.state
+      let prev = store.state
       if (prev.turn === HUMAN || prev.phase !== GamePhase.SELECT) return store
       const mover = prev.turn
+      const t = getT()
+
+      // 흔들기 first: shaking costs the AI nothing and doubles a win
+      const shakes = prev.pendingPoktan ? [] : detectShake(prev.players[mover].hand, prev.field, prev.players[mover].shakenMonths)
+      if (shakes.length) {
+        prev = {
+          ...prev,
+          players: updateSeat(prev.players, mover, {
+            shakeCount: prev.players[mover].shakeCount + shakes.length,
+            shakenMonths: [...prev.players[mover].shakenMonths, ...shakes.map(x => x.handCards[0].month)],
+          }),
+        }
+      }
       const seat = prev.players[mover]
 
       // The AI moves: always declares Poktan when available; after its own
       // Poktan it may have an empty hand and uses a bonus draw
-      const newState = prev.pendingPoktan
-        ? applyPoktan(prev, getT())
+      let newState = prev.pendingPoktan
+        ? applyPoktan(prev, t)
         : seat.hand.length === 0 && seat.skips > 0
-          ? applySkipTurn(prev, getT())
-          : applyTurn(prev, selectAiCard(prev), getT())
+          ? applySkipTurn(prev, t)
+          : applyTurn(prev, selectAiCard(prev), t)
 
-      // AI Go/Stop decision after its turn: STOP only when strictly ahead of
-      // everyone (counting your GO/shake bonuses) — on a tie, keep playing
+      // One coach entry per move: the shake and a GO go into the move's lines
+      const amend = (s: GameState, before: string[], after: string[]): GameState => {
+        if (!s.lastExp || (!before.length && !after.length)) return s
+        const exp = { ...s.lastExp, lines: [...before, ...s.lastExp.lines, ...after] }
+        return { ...s, lastExp: exp, history: [...s.history.slice(0, -1), exp] }
+      }
+      newState = amend(newState, shakes.length ? [`👋 ${t('shakeDoneAi')}`] : [], [])
+
+      // GO or STOP once it may stop; whoever calls STOP wins
       const me = newState.players[mover]
-      if (newState.phase !== GamePhase.GAME_OVER && me.score >= goStopThreshold(newState.players.length)) {
-        const best = Math.max(...newState.players.filter((_, i) => i !== mover).map(effectiveScore))
-        if (me.score > best) {
-          const ge = endRound(newState.players, newState.nagariMultiplier, false)
+      if (newState.phase !== GamePhase.GAME_OVER && canStop(me, newState.players.length)) {
+        if (aiWantsGo(newState, mover)) {
           return {
-            state: {
+            state: amend({
               ...newState,
-              phase: GamePhase.GAME_OVER,
-              winner: ge.winner,
-              players: ge.players,
-              pendingShake: [],
-              endReason: 'aiStop',
-              message: 'AI: STOP!',
-            },
+              players: updateSeat(newState.players, mover, { goCount: me.goCount + 1, scoreAtLastGo: me.score }),
+              message: `AI: GO! ×${me.goCount + 1}`,
+            }, [], [t('coachAiGo').replace('{{n}}', String(me.goCount + 1))]),
           }
+        }
+        const ge = endRound(newState.players, newState.nagariMultiplier, { stopper: mover })
+        return {
+          state: {
+            ...newState,
+            phase: GamePhase.GAME_OVER,
+            winner: ge.winner,
+            isNagari: false,
+            players: ge.players,
+            pendingPoktan: null,
+            pendingShake: [],
+            endReason: 'aiStop',
+            message: 'AI: STOP!',
+          },
         }
       }
 

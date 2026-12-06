@@ -5,3 +5,4 @@ dist/
 
 # Local screen recordings
 *.webm
+coverage/

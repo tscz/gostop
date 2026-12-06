@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { useGameStore, newSession } from '../store/gameStore'
 import { GamePhase } from './gameState'
-import { initState, seating, goStopThreshold, resolveGameEnd, emptySeat } from './rules'
+import { initState, seating, goStopThreshold, endRound, emptySeat } from './rules'
 import { calcScore } from './scoring'
 import { card, dealFixed, rig, checkState } from '../test/simulate'
 import type { GameState, Seat } from './gameState'
@@ -107,18 +107,43 @@ describe('three players: rules', () => {
     expect(me.breakdown.reduce((t, b) => t + b.pts, 0)).toBe(me.score)
   })
 
-  it('an AI stops at 3 points only when ahead of everyone', () => {
-    // AI 1 takes the Mar bright → 삼광 (3) while you sit on 0 and AI 2 on 0
-    position({ turn: 1, hands: [[27], [9], [25]], captured: [[], [1, 29], []], field: [10], pile: [33] })
-    api().playAiTurn()
-    expect(st().endReason).toBe('aiStop')
-    expect(st().winner).toBe(1)
-    // Same move, but AI 2 already holds 고도리 (5): AI 1 keeps playing
+  it('an AI that reaches 3 points late in the round stops and wins, even behind another seat', () => {
+    // AI 1 takes the Mar bright → 삼광 (3) while AI 2 already holds 고도리 (5)
     position({ turn: 1, hands: [[27], [9], [25]], captured: [[], [1, 29], [5, 13, 30]], field: [10], pile: [33] })
     expect(st().players[2].score).toBe(5)
     api().playAiTurn()
+    expect(st().endReason).toBe('aiStop')
+    expect(st().winner).toBe(1)
+  })
+
+  it('the winner leads the next round', () => {
+    position({ turn: 1, hands: [[27], [9], [25]], captured: [[], [1, 29], []], field: [10], pile: [33] })
+    api().playAiTurn()
+    expect(st().winner).toBe(1)
+    api().newGame()
+    expect(st().players[st().turn].id).toBe(1)
+    expect(api().session.leader).toBe(1)
+  })
+
+  it('an AI with three cards of a month (none on the field) shakes before it plays', () => {
+    // AI 1 holds all of Jan except one in the pile; no Jan card on the field
+    position({ turn: 1, hands: [[27], [1, 2, 3, 21], [25]], field: [10], pile: [33, 34, 35, 36, 37, 38, 39, 40, 42] })
+    api().playAiTurn()
+    const ai = st().players[1]
+    expect(ai.shakeCount).toBe(1)
+    expect(ai.shakenMonths).toEqual([1])
+    expect(st().lastExp!.who).toBe(1)
+    expect(st().lastExp!.lines.join(' ')).toMatch(/흔들기/)
+  })
+
+  it('an AI calls GO early in the round while everyone else is far behind', () => {
+    const pile = [33, 34, 35, 36, 37, 38, 39, 40, 42]
+    position({ turn: 1, hands: [[27, 28], [9, 14], [25, 26]], captured: [[], [1, 29], []], field: [10], pile })
+    api().playAiTurn()
     expect(st().phase).toBe(GamePhase.SELECT)
+    expect(st().players[1].goCount).toBe(1)
     expect(st().turn).toBe(2)
+    expect(st().lastExp!.lines.join(' ')).toMatch(/GO/)
   })
 
   it('natural end below 3 points for everyone and no GO is Nagari', () => {
@@ -129,10 +154,31 @@ describe('three players: rules', () => {
     expect(st().winner).toBeNull()
   })
 
-  it('a tie for the top score is a draw', () => {
-    const seat = (id: number, score: number) => ({ ...emptySeat(id), score })
-    expect(resolveGameEnd([seat(0, 4), seat(1, 4), seat(2, 1)], 1, false).winner).toBe('draw')
-    expect(resolveGameEnd([seat(0, 1), seat(1, 4), seat(2, 3)], 1, false).winner).toBe(1)
+  it('whoever stops wins, even when another seat holds more points', () => {
+    const seat = (id: number, cards: number[]) => {
+      const captured = cards.map(card)
+      const { points, breakdown } = calcScore(captured)
+      return { ...emptySeat(id), captured, score: points, breakdown }
+    }
+    const players = [seat(0, [1, 9, 29]), seat(1, [5, 13, 30]), seat(2, [])]
+    expect(players.map(p => p.score)).toEqual([3, 5, 0])
+    const r = endRound(players, 1, { stopper: 0 })
+    expect(r.winner).toBe(0)
+    expect(r.isNagari).toBe(false)
+  })
+
+  it('a natural end: the last mover wins only if they may stop', () => {
+    const seat = (id: number, cards: number[], extra: Partial<Seat> = {}) => {
+      const captured = cards.map(card)
+      const { points, breakdown } = calcScore(captured)
+      return { ...emptySeat(id), captured, score: points, breakdown, ...extra }
+    }
+    // Last mover AI 2 has 3 points → wins
+    expect(endRound([seat(0, []), seat(1, []), seat(2, [1, 9, 29])], 1, { lastMover: 2 }).winner).toBe(2)
+    // Last mover has called GO at 3 and scored nothing since → Nagari
+    const r = endRound([seat(0, []), seat(1, []), seat(2, [1, 9, 29], { goCount: 1, scoreAtLastGo: 3 })], 1, { lastMover: 2 })
+    expect(r.isNagari).toBe(true)
+    expect(r.winner).toBeNull()
   })
 })
 

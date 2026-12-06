@@ -185,12 +185,12 @@ describe('scenario: GO / STOP and penalties', () => {
 })
 
 describe('scenario: round endings', () => {
-  it('four of a month in the dealt hand is an instant win (5 points)', () => {
+  it('four of a month in the dealt hand (총통) is an instant win (10 points)', () => {
     dealFixed(rig({ player: [1, 2, 3, 4] }))
     expect(st().phase).toBe(GamePhase.GAME_OVER)
     expect(st().endReason).toBe('instant')
     expect(st().winner).toBe('player')
-    expect(st().playerScore).toBe(5)
+    expect(st().playerScore).toBe(10)
   })
 
   it('Nagari twice in a row: ×2, then ×4 on the next win', () => {
