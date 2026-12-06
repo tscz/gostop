@@ -20,6 +20,10 @@ import Header from './Header'
 import HelpModal from './HelpModal'
 import { CaptureSummary, ScoreButton } from './PlayerStrip'
 import { participantLabel, participantName, participantStyle } from '../lib/participants'
+import { adviseGoStop, findThreats, threatText } from '../core/coach'
+import { keyMoments, summarizeRound, addRound, loadStats, saveStats } from '../core/stats'
+import { useCoachEnabled } from '../lib/coachPrefs'
+import CardCounter from './CardCounter'
 
 const HINTS_PER_ROUND = 3
 // Breakdown entries that are multipliers/penalties, not combos worth celebrating
@@ -92,6 +96,12 @@ export default function GameBoard() {
   // combo celebration
   const [celebration, setCelebration] = useState<ScoreBreakdown | null>(null)
   const prevPlayerKeys = useRef<Set<string>>(new Set())
+  // coach
+  const coach = useCoachEnabled()
+  const [counterOpen, setCounterOpen] = useState(false)
+  // Learning stats: hints used / followed this round, recorded once at round end
+  const hintStats = useRef({ used: 0, followed: 0 })
+  const recorded = useRef(false)
 
   // Play one move as a sequence: throw hand card(s) onto the table → slap →
   // flip the pile card → throw it onto its match → slap → commit to the store.
@@ -154,6 +164,7 @@ export default function GameBoard() {
   }
 
   const handlePlayCard = (c: Card) => {
+    if (hint?.cardId === c.id) hintStats.current.followed++
     resetSelection()
     const matches = g.field.filter(f => f.month === c.month)
     // Two possible captures: ask first, the throw happens after the choice
@@ -193,8 +204,17 @@ export default function GameBoard() {
       setHintsLeft(HINTS_PER_ROUND)
       setHint(null)
       prevPlayerKeys.current = new Set()
+      hintStats.current = { used: 0, followed: 0 }
+      recorded.current = false
     }
   }, [g.history.length])
+
+  // A finished round goes into the learning stats (once)
+  useEffect(() => {
+    if (g.phase !== GamePhase.GAME_OVER || recorded.current) return
+    recorded.current = true
+    saveStats(addRound(loadStats(), summarizeRound(g, hintStats.current)))
+  }, [g.phase]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Celebrate newly unlocked player combos (오광, 고도리, 홍단 …)
   useEffect(() => {
@@ -297,6 +317,7 @@ export default function GameBoard() {
     setHint({ cardId: s.card.id, text })
     setSelectedHandCard(s.card)
     setHintsLeft(n => n - 1)
+    hintStats.current.used++
   }
 
   const handleGo = () => { buzz(30); blip('go'); callGo() }
@@ -323,6 +344,11 @@ export default function GameBoard() {
     const best = cardValue(a) > cardValue(b) ? a : b
     return { best, text: t('chooseRecommend').replace('{{type}}', typeName(best)) }
   })()
+
+  // Coach: who is one card from a combo (your turn), GO/STOP advice, the round's key moments
+  const threats = coach && isPlayer ? findThreats(g).slice(0, 2) : []
+  const goStopAdvice = coach && isGoStop ? adviseGoStop(g, t, nameOf) : null
+  const moments = isOver ? keyMoments(g, t) : []
 
   const endReasonText = g.isNagari
     ? t('endNagari')
@@ -383,6 +409,7 @@ export default function GameBoard() {
     >
       <Header onHelpOpen={() => setHelpOpen(true)} />
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+      {counterOpen && <CardCounter state={g} onClose={() => setCounterOpen(false)} />}
 
       <div
         className="flex-1 flex flex-col xl:flex-row gap-2 p-2 sm:p-3 xl:p-5 w-full"
@@ -428,6 +455,14 @@ export default function GameBoard() {
           <div className="rounded-2xl border border-emerald-900/40 bg-emerald-950/15 px-3 py-2">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-emerald-500/80 text-sm font-semibold">🍀 {t('field')}</span>
+              {coach && (
+                <button
+                  onClick={() => setCounterOpen(true)}
+                  className="text-xs px-2 py-1 rounded-lg border border-white/10 bg-white/5 text-white/70 hover:bg-white/10"
+                >
+                  🧮 {t('counter')}
+                </button>
+              )}
             </div>
             <div className="flex gap-2 min-h-[5rem] items-center">
               <div ref={fieldRef} className="flex gap-2 flex-wrap flex-1 items-center">
@@ -581,6 +616,11 @@ export default function GameBoard() {
             {hint && (
               <p className="text-amber-200/90 text-xs mb-1.5 leading-snug">💡 {hint.text}</p>
             )}
+            {threats.map(th => (
+              <p key={`${th.seat}-${th.card.id}`} className="text-orange-200/90 text-xs mb-1.5 leading-snug" data-testid="threat">
+                {threatText(th, nameOf(th.seat), t)}
+              </p>
+            ))}
             <div className="mb-2">
               <CaptureSummary
                 label={`👤 ${t('you')}`}
@@ -630,20 +670,28 @@ export default function GameBoard() {
 
             {/* GO / STOP */}
             {isGoStop && (
-              <div className="mt-3 pt-3 border-t border-white/8 flex flex-wrap items-center gap-3">
-                <p className="text-yellow-300/90 text-sm font-semibold flex-1">{t('canGoStop')}</p>
-                <button
-                  onClick={handleGo}
-                  className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black px-5 py-2.5 rounded-xl text-base shadow-lg shadow-emerald-900/40 transition-all"
-                >
-                  {t('go')}
-                </button>
-                <button
-                  onClick={callStop}
-                  className="bg-red-600 hover:bg-red-500 active:scale-95 text-white font-black px-5 py-2.5 rounded-xl text-base shadow-lg shadow-red-900/40 transition-all"
-                >
-                  {t('stop')}
-                </button>
+              <div className="mt-3 pt-3 border-t border-white/8">
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-yellow-300/90 text-sm font-semibold flex-1">{t('canGoStop')}</p>
+                  <button
+                    onClick={handleGo}
+                    className={`bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black px-5 py-2.5 rounded-xl text-base shadow-lg shadow-emerald-900/40 transition-all ${goStopAdvice?.recommend === 'go' ? 'ring-2 ring-yellow-300' : ''}`}
+                  >
+                    {t('go')}
+                  </button>
+                  <button
+                    onClick={callStop}
+                    className={`bg-red-600 hover:bg-red-500 active:scale-95 text-white font-black px-5 py-2.5 rounded-xl text-base shadow-lg shadow-red-900/40 transition-all ${goStopAdvice?.recommend === 'stop' ? 'ring-2 ring-yellow-300' : ''}`}
+                  >
+                    {t('stop')}
+                  </button>
+                </div>
+                {goStopAdvice && (
+                  <div className="mt-2 rounded-xl bg-yellow-500/10 border border-yellow-500/25 px-3 py-2" data-testid="gostop-advice">
+                    <p className="text-yellow-200 text-xs font-black mb-0.5">🎓 {t(goStopAdvice.recommend === 'go' ? 'gsRecGo' : 'gsRecStop')}</p>
+                    {goStopAdvice.reasons.map(r => <p key={r} className="text-yellow-100/80 text-xs leading-snug">• {r}</p>)}
+                  </div>
+                )}
               </div>
             )}
           </motion.div>
@@ -685,6 +733,16 @@ export default function GameBoard() {
                   />
                 ))}
               </div>
+              {moments.length > 0 && (
+                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5" data-testid="key-moments">
+                  <p className="text-white/50 text-[10px] uppercase tracking-widest mb-1">🎓 {t('keyMoments')}</p>
+                  {moments.map((m, i) => (
+                    <p key={i} className={`text-xs leading-snug py-0.5 ${m.kind === 'penalty' ? 'text-red-200/90' : m.kind === 'missed' ? 'text-amber-100/90' : 'text-emerald-200/90'}`}>
+                      {m.kind === 'penalty' ? '💸' : m.kind === 'missed' ? '🔍' : '⭐'} {m.text}
+                    </p>
+                  ))}
+                </div>
+              )}
               <button
                 onClick={newGame}
                 className="self-center bg-yellow-500 hover:bg-yellow-400 active:scale-95 text-black font-black px-8 py-2.5 rounded-xl transition-all shadow-lg"
@@ -895,6 +953,16 @@ export default function GameBoard() {
                   {(toastExpanded ? g.lastExp.lines : g.lastExp.lines.slice(0, 1)).map((l, i) => (
                     <p key={i} className={`text-white/90 text-[13px] leading-snug ${toastExpanded ? '' : 'truncate'}`}>{l}</p>
                   ))}
+                  {coach && g.lastExp.review && (
+                    <p
+                      data-testid="move-review"
+                      className={`text-[12px] leading-snug mt-0.5 ${toastExpanded ? '' : 'truncate'} ${
+                        g.lastExp.review.verdict === 'good' ? 'text-emerald-200' : g.lastExp.review.verdict === 'ok' ? 'text-sky-200' : 'text-amber-200'
+                      }`}
+                    >
+                      {g.lastExp.review.text}
+                    </p>
+                  )}
                 </div>
                 {g.lastExp.lines.length > 1 && (
                   <span className="text-white/50 text-[11px] pt-0.5 flex-shrink-0">{toastExpanded ? '▴' : `+${g.lastExp.lines.length - 1} ▾`}</span>

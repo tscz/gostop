@@ -21,9 +21,11 @@ const FAN = [
 interface TitleScreenProps {
   /** Start with this many AI opponents (1–3) */
   onPlay: (opponents: number) => void
+  /** Open the practice puzzles */
+  onPractice: () => void
 }
 
-export default function TitleScreen({ onPlay }: TitleScreenProps) {
+export default function TitleScreen({ onPlay, onPractice }: TitleScreenProps) {
   const { t, i18n } = useTranslation()
   const [helpOpen, setHelpOpen] = useState(false)
   const [opponents, setOpponents] = useState(savedOpponents)
@@ -119,12 +121,20 @@ export default function TitleScreen({ onPlay }: TitleScreenProps) {
           >
             ▶ {t('play')}
           </button>
-          <button
-            onClick={() => setHelpOpen(true)}
-            className="px-4 py-2 text-white/60 hover:text-white text-sm"
-          >
-            {t('howToPlay')} ›
-          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={onPractice}
+              className="px-4 py-2 rounded-xl bg-white/8 hover:bg-white/15 text-white/80 text-sm font-semibold"
+            >
+              🧩 {t('practice')}
+            </button>
+            <button
+              onClick={() => setHelpOpen(true)}
+              className="px-4 py-2 text-white/60 hover:text-white text-sm"
+            >
+              {t('howToPlay')} ›
+            </button>
+          </div>
         </motion.div>
       </div>
 

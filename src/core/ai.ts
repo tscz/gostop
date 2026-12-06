@@ -2,6 +2,7 @@ import { CardType } from './cards'
 import { cardValue } from './scoring'
 import { HUMAN } from './gameState'
 import { goStopThreshold } from './rules'
+import { bestCandidate } from './coach'
 import type { GameState } from './gameState'
 import type { Card } from './cards'
 
@@ -47,32 +48,15 @@ export function aiWantsGo(state: GameState, seat: number): boolean {
 
 // ═══════════════════════════════════════════════════════════════
 // PLAYER HINT — "what would a pro play?"
-// Best capture first (by the value of the field card it takes);
-// without any capture, discard the least valuable card.
+// The coach's best option (captures, combos, blocking threats); the move
+// review rates your card against the same option, so hint and review agree.
 // ═══════════════════════════════════════════════════════════════
 export interface PlayerSuggestion {
   card: Card
-  target: Card | null  // best field card captured, or null for a discard
+  target: Card | null  // field card captured, or null for a discard
 }
 
 export function suggestPlayerCard(state: GameState): PlayerSuggestion | null {
-  const hand = state.players[HUMAN].hand
-  if (!hand.length) return null
-
-  let best: PlayerSuggestion | null = null
-  let bestScore = -Infinity
-  for (const card of hand) {
-    const matches = state.field.filter(f => f.month === card.month)
-    if (!matches.length) continue
-    const target = matches.reduce((a, b) => (cardValue(b) > cardValue(a) ? b : a))
-    const s = playValue(card, state.field)
-    if (s > bestScore) {
-      bestScore = s
-      best = { card, target }
-    }
-  }
-  if (best) return best
-
-  const discard = hand.reduce((a, b) => (cardValue(b) < cardValue(a) ? b : a))
-  return { card: discard, target: null }
+  const best = bestCandidate(state, HUMAN)
+  return best && { card: best.card, target: best.target }
 }

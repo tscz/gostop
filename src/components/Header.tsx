@@ -4,6 +4,8 @@ import { useGameStore } from '../store/gameStore'
 import { GamePhase, HUMAN } from '../core/gameState'
 import { feedbackEnabled, setFeedbackEnabled } from '../lib/feedback'
 import { participantStyle } from '../lib/participants'
+import { useCoachEnabled, setCoachEnabled } from '../lib/coachPrefs'
+import StatsSheet from './StatsSheet'
 
 const LANGS = [
   { code: 'en', flag: '🇺🇸', name: 'English' },
@@ -21,6 +23,8 @@ export default function Header({ onHelpOpen }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmNew, setConfirmNew] = useState(false)
   const [fx, setFx] = useState(feedbackEnabled())
+  const coach = useCoachEnabled()
+  const [statsOpen, setStatsOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   // A round counts as "in progress" once any move was made and it isn't over
@@ -125,6 +129,20 @@ export default function Header({ onHelpOpen }: HeaderProps) {
                   <span>🔊 {t('soundHaptics')}</span>
                   <span className={fx ? 'text-emerald-400' : 'text-white/40'}>{fx ? t('on') : t('off')}</span>
                 </button>
+                <button
+                  onClick={() => setCoachEnabled(!coach)}
+                  aria-pressed={coach}
+                  className="w-full flex justify-between items-center px-2 py-2 rounded-lg hover:bg-white/8 text-sm text-white/85"
+                >
+                  <span>🎓 {t('coachTips')}</span>
+                  <span className={coach ? 'text-emerald-400' : 'text-white/40'}>{coach ? t('on') : t('off')}</span>
+                </button>
+                <button
+                  onClick={() => { setStatsOpen(true); setMenuOpen(false) }}
+                  className="w-full text-left px-2 py-2 rounded-lg hover:bg-white/8 text-sm text-white/85"
+                >
+                  📊 {t('stats')}
+                </button>
                 <div className="my-1 border-t border-white/10" />
                 <button onClick={requestNew} className="w-full text-left px-2 py-2 rounded-lg hover:bg-white/8 text-sm text-white/85">
                   {t('newGame')}
@@ -141,6 +159,7 @@ export default function Header({ onHelpOpen }: HeaderProps) {
           </div>
         )}
       </div>
+      {statsOpen && <StatsSheet onClose={() => setStatsOpen(false)} />}
     </header>
   )
 }
