@@ -1,10 +1,10 @@
 import { create } from 'zustand'
 import i18n from '../i18n'
-import { GamePhase } from '../core/gameState'
-import { initState, applyTurn, applyPoktan, applyShake, applySkipTurn, resolveGameEnd } from '../core/rules'
+import { GamePhase, HUMAN } from '../core/gameState'
+import { initState, applyTurn, applyPoktan, applyShake, applySkipTurn, endRound, goStopThreshold } from '../core/rules'
 import { finaliseScore } from '../core/scoring'
 import { selectAiCard } from '../core/ai'
-import type { GameState, PendingShake, SessionState, RoundResult } from '../core/gameState'
+import type { GameState, PendingShake, SessionState, RoundResult, Seat } from '../core/gameState'
 import type { Card } from '../core/cards'
 
 // ═══════════════════════════════════════════════════════════════
@@ -23,16 +23,19 @@ interface GameStore {
   callStop: () => void
   skipHandCard: () => void
   newGame: () => void
-  endSession: () => void
+  /** Start over; pass a participant count (2–4: you + 1–3 AI) to change it */
+  endSession: (participants?: number) => void
   playAiTurn: () => void
 }
 
-const INITIAL_SESSION: SessionState = {
-  round: 1,
-  playerTotal: 0,
-  aiTotal: 0,
-  rounds: [],
-  nagariMultiplier: 1,
+export function newSession(participants = 2, nagariMultiplier = 1): SessionState {
+  return {
+    participants,
+    round: 1,
+    totals: Array.from({ length: participants }, () => 0),
+    rounds: [],
+    nagariMultiplier,
+  }
 }
 
 // Helper to get current translation function
@@ -40,32 +43,26 @@ function getT() {
   return (key: string) => i18n.t(key)
 }
 
-// Compute the player's final score + breakdown after GO and shake multipliers.
-// Used in every game-end path so the displayed total always matches the breakdown sum.
-function finalisePlayerScore(state: GameState): {
-  score: number
-  breakdown: GameState['playerBreakdown']
-} {
-  const { finalScore: score, breakdown } = finaliseScore(
-    state.playerScore,
-    state.goCount,
-    state.shakeCount,
-    state.playerBreakdown,
-  )
-  return { score, breakdown }
+// A seat's score with its GO and shake multipliers applied — what it would
+// be worth if the round ended now
+function effectiveScore(p: Seat): number {
+  return finaliseScore(p.score, p.goCount, p.shakeCount, p.breakdown).finalScore
 }
+
+const updateSeat = (players: Seat[], i: number, change: Partial<Seat>) =>
+  players.map((p, j) => (j === i ? { ...p, ...change } : p))
 
 // ═══════════════════════════════════════════════════════════════
 // ZUSTAND STORE
 // ═══════════════════════════════════════════════════════════════
-export const useGameStore = create<GameStore>((set, get) => ({
+export const useGameStore = create<GameStore>((set) => ({
   state: initState(),
-  session: { ...INITIAL_SESSION },
+  session: newSession(),
 
   playCard: (card: Card) => {
     set(store => {
       const prev = store.state
-      if (prev.turn !== 'player' || prev.phase !== GamePhase.SELECT) return store
+      if (prev.turn !== HUMAN || prev.phase !== GamePhase.SELECT) return store
 
       const matches = prev.field.filter(f => f.month === card.month)
       if (matches.length === 2) {
@@ -74,27 +71,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
           state: {
             ...prev,
             phase: GamePhase.CHOOSE_MATCH,
-            playerHand: prev.playerHand.filter(c => c.id !== card.id),
+            players: updateSeat(prev.players, HUMAN, { hand: prev.players[HUMAN].hand.filter(c => c.id !== card.id) }),
             pendingChoose: { played: card, matches },
           },
         }
       }
-      return { state: applyTurn(prev, card, false, getT()) }
+      return { state: applyTurn(prev, card, getT()) }
     })
   },
 
   declarePoktan: () => {
     set(store => {
       const prev = store.state
-      if (prev.turn !== 'player' || prev.phase !== GamePhase.SELECT || !prev.pendingPoktan) return store
-      return { state: applyPoktan(prev, false, getT()) }
+      if (prev.turn !== HUMAN || prev.phase !== GamePhase.SELECT || !prev.pendingPoktan) return store
+      return { state: applyPoktan(prev, getT()) }
     })
   },
 
   declareShake: (shake: PendingShake) => {
     set(store => {
       const prev = store.state
-      if (prev.turn !== 'player' || prev.phase !== GamePhase.SELECT) return store
+      if (prev.turn !== HUMAN || prev.phase !== GamePhase.SELECT) return store
       if (!prev.pendingShake.some(s => s.handCards[0].month === shake.handCards[0].month)) return store
       return { state: applyShake(prev, shake, getT()) }
     })
@@ -113,9 +110,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
         phase: GamePhase.SELECT,
         pendingChoose: null,
         // Re-add played card so applyTurn can remove it cleanly
-        playerHand: [...prev.playerHand, played],
+        players: updateSeat(prev.players, HUMAN, { hand: [...prev.players[HUMAN].hand, played] }),
       }
-      return { state: applyTurn(adjusted, played, false, getT(), matchCard) }
+      return { state: applyTurn(adjusted, played, getT(), matchCard) }
     })
   },
 
@@ -123,14 +120,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(store => {
       const prev = store.state
       if (prev.phase !== GamePhase.GOSTOP) return store
+      const me = prev.players[HUMAN]
       return {
         state: {
           ...prev,
-          goCount: prev.goCount + 1,
-          scoreAtLastGo: prev.playerScore, // record score at time of GO
+          // record score at time of GO
+          players: updateSeat(prev.players, HUMAN, { goCount: me.goCount + 1, scoreAtLastGo: me.score }),
           phase: GamePhase.SELECT,
-          turn: 'ai' as const,
-          message: `GO! ×${prev.goCount + 1}`,
+          turn: (HUMAN + 1) % prev.players.length,
+          message: `GO! ×${me.goCount + 1}`,
           pendingShake: [],
         },
       }
@@ -143,32 +141,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
       // Guard against double-click: only act when in GOSTOP phase
       if (prev.phase !== GamePhase.GOSTOP) return store
 
-      const { score: basePlayerScore, breakdown: baseBreakdown } = finalisePlayerScore(prev)
-      const ge = resolveGameEnd(
-        basePlayerScore, baseBreakdown,
-        prev.aiScore, prev.aiBreakdown,
-        prev.playerCaptured, prev.aiCaptured,
-        prev.goCount, prev.nagariMultiplier, false,
-      )
+      const { goCount, shakeCount } = prev.players[HUMAN]
+      const ge = endRound(prev.players, prev.nagariMultiplier, false)
+      const pts = ge.players[HUMAN].score
 
       return {
         state: {
           ...prev,
-          playerScore: ge.finalPlayerPts,
-          playerBreakdown: ge.finalPlayerBD,
-          aiScore: ge.finalAiPts,
-          aiBreakdown: ge.finalAiBD,
+          players: ge.players,
           phase: GamePhase.GAME_OVER,
           pendingShake: [],
           winner: ge.winner,
           endReason: 'stop',
           message:
-            prev.goCount > 0 && prev.shakeCount > 0
-              ? `STOP! GO×${prev.goCount} 흔들기×${Math.pow(2, prev.shakeCount)} → ${ge.finalPlayerPts}P`
-              : prev.goCount > 0
-                ? `STOP! GO×${prev.goCount} → ${ge.finalPlayerPts}P`
-                : prev.shakeCount > 0
-                  ? `STOP! 흔들기×${Math.pow(2, prev.shakeCount)} → ${ge.finalPlayerPts}P`
+            goCount > 0 && shakeCount > 0
+              ? `STOP! GO×${goCount} 흔들기×${Math.pow(2, shakeCount)} → ${pts}P`
+              : goCount > 0
+                ? `STOP! GO×${goCount} → ${pts}P`
+                : shakeCount > 0
+                  ? `STOP! 흔들기×${Math.pow(2, shakeCount)} → ${pts}P`
                   : 'STOP!',
         },
       }
@@ -178,7 +169,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   skipHandCard: () => {
     set(store => {
       const prev = store.state
-      if (prev.turn !== 'player' || prev.phase !== GamePhase.SELECT || prev.poktanSkipsRemaining === 0) return store
+      if (prev.turn !== HUMAN || prev.phase !== GamePhase.SELECT || prev.players[HUMAN].skips === 0) return store
       return { state: applySkipTurn(prev, getT()) }
     })
   },
@@ -188,81 +179,73 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const s = store.state
       const session = store.session
       if (s.phase !== GamePhase.GAME_OVER) {
-        return { state: initState({ nagariMultiplier: session.nagariMultiplier }), session }
+        return {
+          state: initState({ nagariMultiplier: session.nagariMultiplier, participants: session.participants, round: session.round }),
+          session,
+        }
       }
       const newNagariMultiplier = s.isNagari ? s.nagariMultiplier * 2 : 1
+      const winnerSeat = typeof s.winner === 'number' ? s.players[s.winner] : null
       const roundResult: RoundResult = {
         round: session.round,
-        winner: s.winner,
-        playerScore: s.playerScore,
-        aiScore: s.aiScore,
+        winner: winnerSeat ? winnerSeat.id : s.winner === 'draw' ? 'draw' : null,
+        score: winnerSeat?.score ?? 0,
         isNagari: s.isNagari,
       }
-      const newSession: SessionState = {
+      const newSessionState: SessionState = {
+        ...session,
         round: session.round + 1,
-        playerTotal: session.playerTotal + (s.winner === 'player' ? s.playerScore : 0),
-        aiTotal: session.aiTotal + (s.winner === 'ai' ? s.aiScore : 0),
+        totals: session.totals.map((v, id) => (winnerSeat?.id === id ? v + winnerSeat.score : v)),
         rounds: [...session.rounds, roundResult],
         nagariMultiplier: newNagariMultiplier,
       }
-      return { state: initState({ nagariMultiplier: newNagariMultiplier }), session: newSession }
+      return {
+        state: initState({ nagariMultiplier: newNagariMultiplier, participants: session.participants, round: newSessionState.round }),
+        session: newSessionState,
+      }
     })
   },
 
-  endSession: () => {
-    set({ state: initState(), session: { ...INITIAL_SESSION } })
+  endSession: (participants?: number) => {
+    set(store => {
+      const n = participants ?? store.session.participants
+      return { state: initState({ participants: n }), session: newSession(n) }
+    })
   },
 
   playAiTurn: () => {
     set(store => {
       const prev = store.state
-      if (prev.turn !== 'ai' || prev.phase !== GamePhase.SELECT) return store
+      if (prev.turn === HUMAN || prev.phase !== GamePhase.SELECT) return store
+      const mover = prev.turn
+      const seat = prev.players[mover]
 
-      function aiStop(s: GameState): GameState {
-        const { score: basePlayerScore, breakdown: basePlayerBD } = finalisePlayerScore(s)
-        const ge = resolveGameEnd(
-          basePlayerScore, basePlayerBD,
-          s.aiScore, s.aiBreakdown,
-          s.playerCaptured, s.aiCaptured,
-          s.goCount, s.nagariMultiplier, false,
-        )
-        return {
-          ...s,
-          phase: GamePhase.GAME_OVER,
-          winner: ge.winner,
-          aiScore: ge.finalAiPts,
-          aiBreakdown: ge.finalAiBD,
-          playerScore: ge.finalPlayerPts,
-          playerBreakdown: ge.finalPlayerBD,
-          pendingShake: [],
-          endReason: 'aiStop',
-          message: 'AI: STOP!',
-        }
-      }
+      // The AI moves: always declares Poktan when available; after its own
+      // Poktan it may have an empty hand and uses a bonus draw
+      const newState = prev.pendingPoktan
+        ? applyPoktan(prev, getT())
+        : seat.hand.length === 0 && seat.skips > 0
+          ? applySkipTurn(prev, getT())
+          : applyTurn(prev, selectAiCard(prev), getT())
 
-      // AI always declares Poktan when available
-      if (prev.pendingPoktan) {
-        const newState = applyPoktan(prev, true, getT())
-        if (newState.aiScore >= 7 && newState.phase !== GamePhase.GAME_OVER) {
-          const { score: effectivePlayerScore } = finalisePlayerScore(newState)
-          if (newState.aiScore > effectivePlayerScore) {
-            return { state: aiStop(newState) }
+      // AI Go/Stop decision after its turn: STOP only when strictly ahead of
+      // everyone (counting your GO/shake bonuses) — on a tie, keep playing
+      const me = newState.players[mover]
+      if (newState.phase !== GamePhase.GAME_OVER && me.score >= goStopThreshold(newState.players.length)) {
+        const best = Math.max(...newState.players.filter((_, i) => i !== mover).map(effectiveScore))
+        if (me.score > best) {
+          const ge = endRound(newState.players, newState.nagariMultiplier, false)
+          return {
+            state: {
+              ...newState,
+              phase: GamePhase.GAME_OVER,
+              winner: ge.winner,
+              players: ge.players,
+              pendingShake: [],
+              endReason: 'aiStop',
+              message: 'AI: STOP!',
+            },
           }
-        }
-        return { state: newState }
-      }
-
-      // After its own Poktan the AI may have an empty hand: use a bonus draw
-      const newState = prev.aiHand.length === 0 && prev.aiPoktanSkipsRemaining > 0
-        ? applySkipTurn(prev, getT(), true)
-        : applyTurn(prev, selectAiCard(prev), true, getT())
-
-      // AI Go/Stop decision after its turn
-      if (newState.aiScore >= 7 && newState.phase !== GamePhase.GAME_OVER) {
-        const { score: effectivePlayerScore } = finalisePlayerScore(newState)
-        // Only call STOP when strictly ahead — on a tie, keep playing
-        if (newState.aiScore > effectivePlayerScore) {
-          return { state: aiStop(newState) }
         }
       }
 

@@ -165,6 +165,45 @@ export function applyLoserPenalties(
 }
 
 // ═══════════════════════════════════════════════════════════════
+// COLLECT FROM LOSERS — every loser pays the winner separately, with
+// their own penalties (3 players: both losers pay).
+// The breakdown keeps summing to the total: the winner's own lines, each
+// loser's penalty lines (tagged `from`), and one "each loser pays" line
+// for the base score paid by every loser beyond the first.
+// With a single loser this is exactly applyLoserPenalties.
+// ═══════════════════════════════════════════════════════════════
+export interface Loser {
+  id: number
+  captured: Card[]
+  goCount: number
+}
+
+export function collectFromLosers(
+  winnerScore: number,
+  winnerBreakdown: ScoreBreakdown[],
+  winnerCaptured: Card[],
+  losers: Loser[],
+): { finalScore: number; breakdown: ScoreBreakdown[] } {
+  if (losers.length === 1) {
+    const [l] = losers
+    return applyLoserPenalties(winnerScore, winnerBreakdown, winnerCaptured, l.captured, l.goCount)
+  }
+  let total = 0
+  const penalties: ScoreBreakdown[] = []
+  for (const l of losers) {
+    const paid = applyLoserPenalties(winnerScore, winnerBreakdown, winnerCaptured, l.captured, l.goCount)
+    total += paid.finalScore
+    penalties.push(...paid.breakdown.slice(winnerBreakdown.length).map(b => ({ ...b, from: l.id })))
+  }
+  const extra = winnerScore * (losers.length - 1)
+  const breakdown = [...winnerBreakdown]
+  if (extra > 0) {
+    breakdown.push({ key: 'each_pays', emoji: '👥', label: `Each of ${losers.length} losers pays`, n: losers.length, pts: extra })
+  }
+  return { finalScore: total, breakdown: [...breakdown, ...penalties] }
+}
+
+// ═══════════════════════════════════════════════════════════════
 // NAGARI MULTIPLIER — #9
 // Applied to the WINNER's score in the game after a nagari.
 // Stacks: ×2 after one nagari, ×4 after two, etc.

@@ -22,6 +22,7 @@ export interface ScoreBreakdown {
   pts: number
   cards?: Card[]
   n?: number  // count or multiplier shown in the label (띠 6, GO ×2, …)
+  from?: number  // participant id of the loser a penalty line is charged to (3+ players)
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -32,7 +33,7 @@ export interface MoveExplanation {
   quality: 'excellent' | 'good' | 'ok' | 'poor' | 'neutral'
   delta: number
   newPts: number
-  who: 'player' | 'ai'
+  who: number  // seat index of the mover (0 = you)
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -59,36 +60,44 @@ export interface PendingShake {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// SEAT — one player at the table
+// Seat 0 is always you; seats 1… are the AI opponents. `id` names the
+// participant (0 = you, 1–3 = AI 1–3): with four participants one AI sits
+// out each round, so seat index and id can differ.
+// ═══════════════════════════════════════════════════════════════
+export interface Seat {
+  id: number
+  hand: Card[]
+  captured: Card[]
+  score: number
+  breakdown: ScoreBreakdown[]
+  goCount: number
+  scoreAtLastGo: number    // score when GO was last called
+  shakeCount: number
+  shakenMonths: number[]   // months already shaken this round (once each)
+  skips: number            // post-poktan bonus draws left
+}
+
+export const HUMAN = 0
+
+// ═══════════════════════════════════════════════════════════════
 // GAME STATE
 // ═══════════════════════════════════════════════════════════════
 export interface GameState {
-  playerHand: Card[]
-  aiHand: Card[]
+  players: Seat[]
+  sittingOut: number | null   // participant id sitting out this round (4 participants)
   field: Card[]
   drawPile: Card[]
-  playerCaptured: Card[]
-  aiCaptured: Card[]
-  playerScore: number
-  aiScore: number
-  playerBreakdown: ScoreBreakdown[]
-  aiBreakdown: ScoreBreakdown[]
-  turn: 'player' | 'ai'
+  turn: number                // seat index of the player to move
   phase: GamePhase
   lastExp: MoveExplanation | null
   history: MoveExplanation[]
-  goCount: number
   pendingChoose: PendingChoose | null
-  pendingPoktan: PendingPoktan | null
-  pendingShake: PendingShake[]
-  shakeCount: number
-  shakenMonths: number[]   // months already shaken this round (once each)
+  pendingPoktan: PendingPoktan | null   // for the seat that moves next
+  pendingShake: PendingShake[]          // only ever offered to you
   message: string
-  winner: 'player' | 'ai' | 'draw' | null
+  winner: number | 'draw' | null        // seat index
   _hadTwoMatches: boolean
-  scoreAtLastGo: number
-  // #8 — post-poktan hand-card skip
-  poktanSkipsRemaining: number
-  aiPoktanSkipsRemaining: number  // the AI's own post-poktan bonus draws
   // #9 — nagari
   isNagari: boolean
   nagariMultiplier: number  // ×1 normally; doubles with each consecutive nagari
@@ -101,16 +110,15 @@ export interface GameState {
 // ═══════════════════════════════════════════════════════════════
 export interface RoundResult {
   round: number
-  winner: 'player' | 'ai' | 'draw' | null
-  playerScore: number
-  aiScore: number
+  winner: number | 'draw' | null  // participant id
+  score: number                   // the winner's score
   isNagari: boolean
 }
 
 export interface SessionState {
+  participants: number   // 2–4 (you + 1–3 AI)
   round: number
-  playerTotal: number
-  aiTotal: number
+  totals: number[]       // by participant id
   rounds: RoundResult[]
   nagariMultiplier: number  // pending multiplier to carry into next game
 }

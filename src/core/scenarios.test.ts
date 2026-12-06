@@ -1,18 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import { useGameStore } from '../store/gameStore'
+import { useGameStore, newSession } from '../store/gameStore'
 import { GamePhase } from './gameState'
 import { initState } from './rules'
 import { calcScore } from './scoring'
 import { seededRandom } from './deck'
 import { card, dealFixed, rig, playToEnd, strategies, checkState } from '../test/simulate'
-import type { GameState } from './gameState'
+import { toFlat, fromFlat } from '../test/legacy'
+import type { LegacyState as GameState } from '../test/legacy'
 
 // Scripted rounds from a fixed deck (or a hand-built end position), each with
 // an exact expected outcome. They pin down what each rule MEANS — the seeded
 // simulation only checks that the engine is self-consistent.
 
 const api = () => useGameStore.getState()
-const st = () => useGameStore.getState().state
+const st = () => toFlat(useGameStore.getState().state)
 const capIds = (who: 'player' | 'ai') => (who === 'player' ? st().playerCaptured : st().aiCaptured).map(c => c.id).sort((a, b) => a - b)
 
 /** Start from a hand-built position (cards listed by id). Scores follow the piles. */
@@ -23,9 +24,9 @@ function position(p: {
   const { player = [], ai = [], field = [], pile = [], playerCaptured = [], aiCaptured = [], ...rest } = p
   const pc = playerCaptured.map(card)
   const ac = aiCaptured.map(card)
-  const base = initState({ deck: rig({}) })
+  const base = toFlat(initState({ deck: rig({}) }))
   useGameStore.setState({
-    state: {
+    state: fromFlat({
       ...base,
       playerHand: player.map(card), aiHand: ai.map(card), field: field.map(card), drawPile: pile.map(card),
       playerCaptured: pc, aiCaptured: ac,
@@ -33,8 +34,8 @@ function position(p: {
       aiScore: calcScore(ac).points, aiBreakdown: calcScore(ac).breakdown,
       pendingPoktan: null, pendingShake: [],
       ...rest,
-    },
-    session: { round: 1, playerTotal: 0, aiTotal: 0, rounds: [], nagariMultiplier: rest.nagariMultiplier ?? 1 },
+    }),
+    session: newSession(2, rest.nagariMultiplier ?? 1),
   })
 }
 
@@ -48,7 +49,7 @@ describe('scenario: capturing', () => {
     // (the drawn card may pair with filler on the field — only January matters here)
     expect(capIds('player').filter(id => id <= 4)).toEqual([1, 3])
     expect(st().field.map(c => c.id)).toContain(2)
-    checkState(st(), 'choose')
+    checkState(useGameStore.getState().state, 'choose')
   })
 
   it('따닥 Ttadak: choose one of two, the draw is the 4th → all four + steal', () => {
@@ -86,7 +87,7 @@ describe('scenario: capturing', () => {
 describe('scenario: Poktan and Shake', () => {
   it('Poktan: 3 hand cards + field card, steal, one pile draw, 2 bonus draws', () => {
     position({ player: [1, 2, 3, 13, 21], ai: [25, 27, 29], field: [4, 9], pile: [10, 33, 35, 37], aiCaptured: [8] })
-    useGameStore.setState({ state: { ...st(), pendingPoktan: { handCards: [card(1), card(2), card(3)], fieldCard: card(4) } } })
+    useGameStore.setState({ state: fromFlat({ ...st(), pendingPoktan: { handCards: [card(1), card(2), card(3)], fieldCard: card(4) } }) })
     api().declarePoktan()
     // 1–4 + stolen 8, and the drawn Mar ribbon (10) pairs with the Mar bright (9)
     expect(capIds('player')).toEqual([1, 2, 3, 4, 8, 9, 10])
@@ -209,7 +210,7 @@ describe('scenario: round endings', () => {
     const keep = useGameStore.getState().session
     lastMoveNoPoints()
     useGameStore.setState({ session: { ...keep } })
-    useGameStore.setState({ state: { ...st(), nagariMultiplier: 2 } })
+    useGameStore.setState({ state: fromFlat({ ...st(), nagariMultiplier: 2 }) })
     api().playCard(card(3))
     expect(st().isNagari).toBe(true)
     api().newGame()
@@ -221,7 +222,7 @@ describe('scenario: round endings', () => {
     api().callStop()
     expect(st().playerScore).toBe(32)
     api().newGame()
-    expect(useGameStore.getState().session.playerTotal).toBe(32)
+    expect(useGameStore.getState().session.totals[0]).toBe(32)
     expect(useGameStore.getState().session.nagariMultiplier).toBe(1)
   })
 

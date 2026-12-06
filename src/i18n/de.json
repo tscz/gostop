@@ -130,5 +130,11 @@
   "bd_bomb": "네 장 폭탄 Vier eines Monats: Sofortsieg",
   "play": "Spielen",
   "howToPlay": "Spielanleitung",
-  "titleTagline": "Koreanische Blumenkarten gegen die KI lernen"
+  "titleTagline": "Koreanische Blumenkarten gegen die KI lernen",
+  "opponents": "Gegner",
+  "opponentsHint": "1 = klassisch zu zweit (맞고) · 2–3 = zu dritt am Tisch, GO/STOP ab 3 Punkten",
+  "sitsOut": "{{name}} setzt diese Runde aus",
+  "endAiStopNamed": "{{name}} hat STOP gerufen.",
+  "bd_each_pays": "Jeder der {{n}} Verlierer zahlt",
+  "penaltyFrom": "von {{name}}"
 }

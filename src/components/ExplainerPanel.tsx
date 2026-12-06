@@ -37,7 +37,7 @@ export default function ExplainerPanel({ exp }: ExplainerPanelProps) {
     >
       <div className="flex items-center gap-2 mb-1.5">
         <span className="text-white/40 text-[10px] uppercase tracking-widest">{t('moveExp')}</span>
-        <span className="ml-auto text-xs">{exp.who === 'player' ? '👤' : '🤖'}</span>
+        <span className="ml-auto text-xs">{exp.who === 0 ? '👤' : '🤖'}</span>
       </div>
       {exp.lines.map((l, i) => (
         <p key={i} className="text-white text-sm leading-relaxed">

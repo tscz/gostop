@@ -3,9 +3,11 @@ import type { MoveExplanation } from '../core/gameState'
 
 interface TimelineProps {
   history: MoveExplanation[]
+  /** Short label on a dot for the seat that moved */
+  marker: (seat: number) => string
 }
 
-export default function Timeline({ history }: TimelineProps) {
+export default function Timeline({ history, marker }: TimelineProps) {
   if (!history.length) return null
 
   const colors: Record<string, string> = {
@@ -19,13 +21,13 @@ export default function Timeline({ history }: TimelineProps) {
   return (
     <div className="flex gap-1 flex-wrap">
       {history.map((h, i) => (
-        <Dot key={i} h={h} color={colors[h.quality] || '#666'} index={i} total={history.length} />
+        <Dot key={i} h={h} label={marker(h.who)} color={colors[h.quality] || '#666'} index={i} total={history.length} />
       ))}
     </div>
   )
 }
 
-function Dot({ h, color, index, total }: { h: MoveExplanation; color: string; index: number; total: number }) {
+function Dot({ h, label, color, index, total }: { h: MoveExplanation; label: string; color: string; index: number; total: number }) {
   const [visible, setVisible] = useState(false)
 
   // Flip tooltip to left side when near right edge
@@ -44,7 +46,7 @@ function Dot({ h, color, index, total }: { h: MoveExplanation; color: string; in
         style={{ background: color }}
         className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-black cursor-pointer shadow-sm select-none"
       >
-        {h.who === 'player' ? 'P' : 'A'}
+        {label}
       </button>
 
       {visible && h.lines?.length > 0 && (

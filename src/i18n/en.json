@@ -130,5 +130,11 @@
   "bd_bomb": "네 장 폭탄 Four of a month: instant win",
   "play": "Play",
   "howToPlay": "How to play",
-  "titleTagline": "Learn Korean flower cards against the AI"
+  "titleTagline": "Learn Korean flower cards against the AI",
+  "opponents": "Opponents",
+  "opponentsHint": "1 = classic 2-player 맞고 · 2–3 = 3 at the table, GO/STOP from 3 points",
+  "sitsOut": "{{name}} sits out this round",
+  "endAiStopNamed": "{{name}} called STOP.",
+  "bd_each_pays": "Each of {{n}} losers pays",
+  "penaltyFrom": "from {{name}}"
 }

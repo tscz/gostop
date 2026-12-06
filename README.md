@@ -4,7 +4,7 @@
 
 # 고스톱 Trainer
 
-Browser-based **Go-Stop (고스톱)** trainer with a rule-based AI opponent,  
+Browser-based **Go-Stop (고스톱)** trainer against 1, 2 or 3 rule-based AI opponents,  
 animated scoring breakdowns, and full 🇩🇪 / 🇺🇸 / 🇰🇷 support.  
 No backend. Runs entirely in the browser — installable as a PWA.
 
@@ -19,6 +19,7 @@ No backend. Runs entirely in the browser — installable as a PWA.
 ## Features
 
 - **Full game rules** — matching, go/stop decisions, all standard yaku
+- **1–3 AI opponents** — classic 2-player 맞고, or 3 at the table (GO/STOP from 3 points); with 3 opponents one AI sits out each round in turn
 - **Animated score panel** — highlights 광박, 고박, 피박 and combo breakdowns
 - **Session scoreboard** — tracks wins across multiple rounds
 - **Special rules** — nagari (draw), 광쪽박, post-poktan skip
@@ -45,7 +46,7 @@ Press **?** in the top-right corner for the in-app rules reference.
 | `npm run dev` | Start the Vite dev server |
 | `npm run build` | Type-check + production build |
 | `npm run preview` | Preview production build locally |
-| `npm test` | Run unit tests (Vitest, 149 tests) |
+| `npm test` | Run unit tests (Vitest, 219 tests) |
 | `node scripts/gen-icons.cjs` | Regenerate PWA icons from the hwatu SVG |
 
 ---

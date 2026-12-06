@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGameStore } from '../store/gameStore'
-import { GamePhase } from '../core/gameState'
+import { GamePhase, HUMAN } from '../core/gameState'
 import { feedbackEnabled, setFeedbackEnabled } from '../lib/feedback'
+import { participantStyle } from '../lib/participants'
 
 const LANGS = [
   { code: 'en', flag: '🇺🇸', name: 'English' },
@@ -50,14 +51,17 @@ export default function Header({ onHelpOpen }: HeaderProps) {
         <p className="text-white/45 text-[11px] mt-1 whitespace-nowrap tabular-nums truncate">
           {t('sessionRound')} {session.round}
           <span className="mx-1.5 text-white/20">·</span>
-          <span className="text-blue-300/80">👤 {session.playerTotal}</span>
-          <span className="mx-1 text-white/20">:</span>
-          <span className="text-red-300/80">🤖 {session.aiTotal}</span>
+          {session.totals.map((total, id) => (
+            <span key={id}>
+              {id > 0 && <span className="mx-1 text-white/20">:</span>}
+              <span className={`${participantStyle(id).accent} opacity-80`}>{participantStyle(id).emoji} {total}</span>
+            </span>
+          ))}
         </p>
       </div>
-      {state.goCount > 0 && (
+      {state.players[HUMAN].goCount > 0 && (
         <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs px-2 py-1 rounded-full font-bold flex-shrink-0">
-          GO ×{state.goCount}
+          GO ×{state.players[HUMAN].goCount}
         </div>
       )}
       <button

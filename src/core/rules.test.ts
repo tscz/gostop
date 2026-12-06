@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { applyTurn, detectPoktan, applyPoktan, detectShake, applyShake, applySkipTurn } from './rules'
+import { applyTurn, detectPoktan, applyPoktan, detectShake, applyShake, applySkipTurn } from '../test/legacy'
 import { GamePhase } from './gameState'
 import { DECK } from './cards'
-import type { GameState } from './gameState'
+import type { LegacyState as GameState } from '../test/legacy'
 import type { Card } from './cards'
 
 const t = (key: string) => key // mock i18n

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { CARD_IMAGE_URL } from '../core/cards'
 import HelpModal from './HelpModal'
+import { participantStyle, savedOpponents, saveOpponents } from '../lib/participants'
 
 const LANGS = [
   { code: 'en', flag: '🇺🇸', name: 'English' },
@@ -18,12 +19,15 @@ const FAN = [
 ]
 
 interface TitleScreenProps {
-  onPlay: () => void
+  /** Start with this many AI opponents (1–3) */
+  onPlay: (opponents: number) => void
 }
 
 export default function TitleScreen({ onPlay }: TitleScreenProps) {
   const { t, i18n } = useTranslation()
   const [helpOpen, setHelpOpen] = useState(false)
+  const [opponents, setOpponents] = useState(savedOpponents)
+  const pickOpponents = (n: number) => { setOpponents(n); saveOpponents(n) }
 
   return (
     <div
@@ -85,8 +89,31 @@ export default function TitleScreen({ onPlay }: TitleScreenProps) {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.6 }}
         >
+          {/* Number of AI opponents — the only setting, remembered per device */}
+          <div className="w-full max-w-xs flex items-center justify-between gap-3">
+            <span id="opponents-label" className="text-white/60 text-sm">{t('opponents')}</span>
+            <div className="flex gap-1 rounded-xl bg-white/5 p-1" role="radiogroup" aria-labelledby="opponents-label">
+              {[1, 2, 3].map(n => (
+                <button
+                  key={n}
+                  role="radio"
+                  aria-checked={opponents === n}
+                  onClick={() => pickOpponents(n)}
+                  className={`min-w-[3.25rem] h-10 px-2 rounded-lg text-sm font-bold flex items-center justify-center gap-0.5 transition-colors ${
+                    opponents === n ? 'bg-white/15 text-white ring-1 ring-white/25' : 'text-white/50 hover:bg-white/8'
+                  }`}
+                >
+                  {n}
+                  <span className="text-xs" aria-hidden="true">
+                    {Array.from({ length: n }, (_, i) => participantStyle(i + 1).emoji).join('')}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="w-full max-w-xs -mt-1 text-white/35 text-[11px] leading-snug">{t('opponentsHint')}</p>
           <button
-            onClick={onPlay}
+            onClick={() => onPlay(opponents)}
             autoFocus
             className="w-full max-w-xs py-4 rounded-2xl bg-red-600 hover:bg-red-500 active:scale-[0.98] transition text-lg font-black tracking-wide shadow-lg shadow-red-900/40"
           >

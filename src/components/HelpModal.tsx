@@ -95,6 +95,11 @@ const SPECIAL_RULES = {
       trigger: 'You hold 3 hand cards of the same month and none of that month is on the field',
       effect: 'Show the 3 cards to your opponent. No card is played and you keep your turn. If you win the round your score is doubled (×2, shaking twice ×4); if you lose, nothing happens. The only cost is that your opponent knows your cards, which this AI ignores, so here it is always worth it. If that month later lands on the field, the same 3 cards become a Poktan',
     },
+    {
+      name: '3–4 Players', color: 'text-sky-400',
+      trigger: 'You chose 2 or 3 opponents on the title screen',
+      effect: 'Three play at once: 7 cards each, 6 on the field, 21 in the pile, and GO/STOP from 3 points (instead of 7). Steals (Chok, Ttadak, Sweep, Poktan) take 1 junk from every opponent. The winner collects from each loser separately, each with their own penalties. With 3 opponents one AI sits out each round, taking turns; you always play',
+    },
   ],
   de: [
     {
@@ -127,6 +132,11 @@ const SPECIAL_RULES = {
       trigger: '3 Handkarten gleichen Monats, keine Karte dieses Monats auf dem Tisch',
       effect: 'Zeige dem Gegner die 3 Karten. Es wird keine Karte gespielt und du bleibst am Zug. Gewinnst du die Runde, verdoppeln sich deine Punkte (×2, zweimal geschüttelt ×4); verlierst du, passiert nichts. Einziger Nachteil: der Gegner kennt deine Karten – diese KI nutzt das nicht, hier lohnt es sich also immer. Landet später eine Karte dieses Monats auf dem Tisch, werden dieselben 3 Karten zum Poktan',
     },
+    {
+      name: '3–4 Spieler', color: 'text-sky-400',
+      trigger: 'Auf dem Startbildschirm 2 oder 3 Gegner gewählt',
+      effect: 'Es spielen drei gleichzeitig: je 7 Karten, 6 auf dem Tisch, 21 im Stapel, GO/STOP schon ab 3 Punkten (statt 7). Beim Stehlen (Chok, Ttadak, Abräumen, Poktan) gibt jeder Gegner 1 Pi ab. Der Gewinner kassiert von jedem Verlierer einzeln, jeweils mit dessen eigenen Strafen. Bei 3 Gegnern setzt pro Runde reihum eine KI aus; du spielst immer mit',
+    },
   ],
   ko: [
     {
@@ -158,6 +168,11 @@ const SPECIAL_RULES = {
       name: '흔들기', color: 'text-fuchsia-400',
       trigger: '같은 달 손패 3장, 바닥에는 그 달 패가 없음',
       effect: '상대에게 3장을 보여줍니다. 패를 내지 않고 계속 내 차례입니다. 이번 판을 이기면 점수 2배 (두 번 흔들면 4배), 지면 아무 일도 없습니다. 상대가 내 패를 안다는 것이 유일한 단점인데 이 AI는 이를 이용하지 않으므로 항상 이득입니다. 나중에 그 달 패가 바닥에 깔리면 같은 3장으로 폭탄을 할 수 있습니다',
+    },
+    {
+      name: '3~4인 게임', color: 'text-sky-400',
+      trigger: '시작 화면에서 상대 2명 또는 3명 선택',
+      effect: '세 명이 함께 칩니다: 각 7장, 바닥 6장, 더미 21장, 3점부터 고/스톱 (7점 대신). 피를 빼앗을 때 (쪽, 따닥, 싹쓸이, 폭탄) 상대 모두에게서 1장씩 가져옵니다. 이긴 사람은 진 사람 각각에게서 따로 받으며, 박도 각자 따로 계산합니다. 상대가 3명이면 판마다 AI 한 명이 돌아가며 쉽니다 (광 팔기). 나는 항상 참여합니다',
     },
   ],
 }
