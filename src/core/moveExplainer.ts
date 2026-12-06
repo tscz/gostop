@@ -15,8 +15,6 @@ function typeName(type: CardType, t: (k: string) => string): string {
   return t(keys[type])
 }
 
-const GOSTOP_THRESHOLD = 7
-
 function bestCard(cards: Card[]): Card {
   return cards.reduce((a, b) => (cardValue(b) > cardValue(a) ? b : a))
 }
@@ -31,7 +29,8 @@ export interface BuildExplanationParams {
   breakdown: ScoreBreakdown[]
   prevBreakdown: ScoreBreakdown[]
   special: string | null
-  who: 'player' | 'ai'
+  who: number  // seat index of the mover (0 = you)
+  threshold?: number  // points needed for GO/STOP (7 with 2 players, 3 with 3)
   t: (key: string) => string
 }
 
@@ -46,11 +45,12 @@ export function buildExplanation({
   prevBreakdown,
   special,
   who,
+  threshold = 7,
   t,
 }: BuildExplanationParams): MoveExplanation {
   const lines: string[] = []
   let quality: MoveExplanation['quality'] = 'neutral'
-  const isAI = who === 'ai'
+  const isAI = who !== 0
 
   const monthName = MONTHS[played.month - 1].ko
 
@@ -121,10 +121,10 @@ export function buildExplanation({
   if (delta > 0) {
     if (isAI) {
       lines.push(t('coachAiScore').replace('{{delta}}', String(delta)).replace('{{total}}', String(newPts)))
-    } else if (newPts >= GOSTOP_THRESHOLD) {
+    } else if (newPts >= threshold) {
       lines.push(t('coachScoreCanStop').replace('{{delta}}', String(delta)).replace('{{total}}', String(newPts)))
     } else {
-      const rem = GOSTOP_THRESHOLD - newPts
+      const rem = threshold - newPts
       lines.push(
         t('coachScoreProgress')
           .replace('{{delta}}', String(delta))

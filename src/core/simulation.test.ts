@@ -29,7 +29,7 @@ describe('seeded full-round simulation', () => {
       stats[final.endReason ?? 'natural']++
       if (final.isNagari) stats.nagari++
       for (const a of ['poktan', 'shake', 'skip', 'go'] as const) if (actions.includes(a)) stats[a]++
-      if (final.history.some(h => h.who === 'ai' && h.lines[0]?.startsWith('💣'))) stats.aiPoktan++
+      if (final.history.some(h => h.who !== 0 && h.lines[0]?.startsWith('💣'))) stats.aiPoktan++
     }
     // Every way a round can end actually occurred across the seeds
     expect(stats.natural + stats.stop + stats.aiStop + stats.instant).toBe(ROUNDS_PER_STRATEGY)
@@ -42,21 +42,18 @@ describe('seeded full-round simulation', () => {
     dealSeeded(424242)
     const d = strategies(seededRandom(99)).greedy
     let expectedMultiplier = 1
-    let playerTotal = 0
-    let aiTotal = 0
+    const totals = [0, 0]
     for (let round = 1; round <= 20; round++) {
       const { state, session } = useGameStore.getState()
       expect(session.round).toBe(round)
       expect(state.nagariMultiplier).toBe(expectedMultiplier)
       const { final } = playToEnd(d, `session round=${round}`)
-      if (final.winner === 'player') playerTotal += final.playerScore
-      if (final.winner === 'ai') aiTotal += final.aiScore
+      if (typeof final.winner === 'number') totals[final.players[final.winner].id] += final.players[final.winner].score
       // Nagari doubles the next round, anything else resets it
       expectedMultiplier = final.isNagari ? expectedMultiplier * 2 : 1
       useGameStore.getState().newGame()
       const s = useGameStore.getState().session
-      expect(s.playerTotal).toBe(playerTotal)
-      expect(s.aiTotal).toBe(aiTotal)
+      expect(s.totals).toEqual(totals)
       expect(s.rounds).toHaveLength(round)
     }
   })
@@ -68,7 +65,7 @@ describe('seeded full-round simulation', () => {
         dealSeeded(seed)
         const { final } = playToEnd(strategies(seededRandom(seed)).random, `lang=${lang} seed=${seed}`)
         // every score line has its own translation (no English fallback label)
-        for (const b of [...final.playerBreakdown, ...final.aiBreakdown]) {
+        for (const b of final.players.flatMap(p => p.breakdown)) {
           expect(i18n.getResource(lang, 'translation', `bd_${b.key}`), `bd_${b.key} in ${lang}`).toBeTypeOf('string')
         }
       }
@@ -84,8 +81,50 @@ describe('seeded full-round simulation', () => {
     }
     const a = run()
     const b = run()
-    expect(b.playerScore).toBe(a.playerScore)
-    expect(b.aiScore).toBe(a.aiScore)
+    expect(b.players.map(p => p.score)).toEqual(a.players.map(p => p.score))
     expect(b.history.map(h => h.lines.join('|'))).toEqual(a.history.map(h => h.lines.join('|')))
+  })
+})
+
+describe('seeded full-round simulation — 3 and 4 participants', () => {
+  const names = Object.keys(strategies(Math.random))
+  const ROUNDS = Math.max(50, Math.round(ROUNDS_PER_STRATEGY / 2))
+
+  for (const participants of [3, 4]) {
+    it.each(names)(`${participants} participants, strategy "%s": every round follows the rules`, name => {
+      const stats = { natural: 0, stop: 0, aiStop: 0, instant: 0, nagari: 0, poktan: 0, go: 0, aiWins: 0 }
+      for (let seed = 1; seed <= ROUNDS; seed++) {
+        dealSeeded(seed + 1000 * participants, participants)
+        const d = strategies(seededRandom(seed * 104729))[name]
+        const { final, actions } = playToEnd(d, `p=${participants} strategy=${name} seed=${seed}`)
+        expect(final.players).toHaveLength(3)
+        stats[final.endReason ?? 'natural']++
+        if (final.isNagari) stats.nagari++
+        if (typeof final.winner === 'number' && final.winner !== 0) stats.aiWins++
+        for (const a of ['poktan', 'go'] as const) if (actions.includes(a)) stats[a]++
+      }
+      expect(stats.natural + stats.stop + stats.aiStop + stats.instant).toBe(ROUNDS)
+      // Both AI seats get to win and to stop
+      expect(stats.aiStop).toBeGreaterThan(0)
+      expect(stats.aiWins).toBeGreaterThan(0)
+      console.info(`[${participants}p ${name}]`, JSON.stringify(stats))
+    })
+  }
+
+  it('4 participants: the AIs sit out in turn and the session totals add up', () => {
+    dealSeeded(2024, 4)
+    const d = strategies(seededRandom(7)).greedy
+    const totals = [0, 0, 0, 0]
+    for (let round = 1; round <= 9; round++) {
+      const { state, session } = useGameStore.getState()
+      expect(session.round).toBe(round)
+      const out = 1 + ((round - 1) % 3)
+      expect(state.sittingOut).toBe(out)
+      expect(state.players.map(p => p.id)).toEqual([0, 1, 2, 3].filter(id => id !== out))
+      const { final } = playToEnd(d, `4p session round=${round}`)
+      if (typeof final.winner === 'number') totals[final.players[final.winner].id] += final.players[final.winner].score
+      useGameStore.getState().newGame()
+      expect(useGameStore.getState().session.totals).toEqual(totals)
+    }
   })
 })

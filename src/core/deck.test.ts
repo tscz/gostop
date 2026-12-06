@@ -43,14 +43,14 @@ describe('countByMonth', () => {
 
 describe('deal', () => {
   it('deals correct hand and pile sizes', () => {
-    const { playerHand, aiHand, field, drawPile } = deal()
+    const { hands: [playerHand, aiHand], field, drawPile } = deal()
     expect(playerHand).toHaveLength(10)
     expect(aiHand).toHaveLength(10)
     expect(field).toHaveLength(8)
     expect(drawPile).toHaveLength(20)
   })
   it('all 48 cards are accounted for (no duplicates, no missing)', () => {
-    const { playerHand, aiHand, field, drawPile } = deal()
+    const { hands: [playerHand, aiHand], field, drawPile } = deal()
     const allIds = [...playerHand, ...aiHand, ...field, ...drawPile].map(c => c.id).sort((a, b) => a - b)
     expect(allIds).toEqual(DECK.map(c => c.id).sort((a, b) => a - b))
   })
@@ -72,15 +72,43 @@ describe('deal', () => {
     }
     expect(nonBombFound).toBe(true)
   })
-  it('instantWin is player or ai when one side has a bomb', () => {
+  it('instantWin is a seat index when one player has a bomb', () => {
     // Can't force this easily, but validate the shape when it occurs
     for (let i = 0; i < 200; i++) {
       const { instantWin } = deal()
       if (instantWin !== null) {
-        expect(['player', 'ai']).toContain(instantWin)
+        expect([0, 1]).toContain(instantWin)
         return
       }
     }
     // If no bomb in 200 deals, that's statistically fine — test passes
+  })
+})
+
+describe('deal — three players', () => {
+  it('deals 7 cards each, 6 on the field and 21 in the pile', () => {
+    const { hands, field, drawPile } = deal(3)
+    expect(hands.map(h => h.length)).toEqual([7, 7, 7])
+    expect(field).toHaveLength(6)
+    expect(drawPile).toHaveLength(21)
+    const allIds = [...hands.flat(), ...field, ...drawPile].map(c => c.id).sort((a, b) => a - b)
+    expect(allIds).toEqual(DECK.map(c => c.id).sort((a, b) => a - b))
+  })
+  it('a fixed order is split seat by seat, then field, then pile', () => {
+    const { hands, field, drawPile } = deal(3, DECK)
+    expect(hands[1][0].id).toBe(DECK[7].id)
+    expect(field[0].id).toBe(DECK[21].id)
+    expect(drawPile[0].id).toBe(DECK[27].id)
+  })
+  it('the instant win belongs to the one seat holding a whole month', () => {
+    // Seat 0: all four Januaries; the rest dealt one month after another per pass
+    const rest = DECK.slice(4)
+    const order = [...DECK.slice(0, 4), ...[0, 1, 2, 3].flatMap(k => rest.filter((_, i) => i % 4 === k))]
+    expect(deal(3, order).instantWin).toBe(0)
+    // DECK in month order hands seat 0 January and seat 1 March: nobody wins
+    expect(deal(3, DECK).instantWin).toBeNull()
+  })
+  it('rejects unsupported player counts', () => {
+    expect(() => deal(4)).toThrow()
   })
 })

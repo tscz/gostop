@@ -15,7 +15,7 @@ const base = {
   breakdown: [],
   prevBreakdown: [],
   special: null,
-  who: 'player' as const,
+  who: 0,
   t,
 }
 
@@ -31,7 +31,7 @@ describe('buildExplanation — line 1 names the best card taken', () => {
   })
 
   it('AI capture names the best card type', () => {
-    const exp = buildExplanation({ ...base, who: 'ai', played: c(7), handMatches: [c(5)] })
+    const exp = buildExplanation({ ...base, who: 1, played: c(7), handMatches: [c(5)] })
     expect(exp.lines[0]).toBe('coachAiCaptured:typeAnimal')
   })
 

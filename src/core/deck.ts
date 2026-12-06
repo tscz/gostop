@@ -48,86 +48,72 @@ export function countByMonth(cards: Card[]): Record<number, number> {
 
 // ═══════════════════════════════════════════════════════════════
 // DEAL
+// 2 players (맞고): 10 cards each, 8 on the field, 20 in the pile.
+// 3 players:        7 cards each, 6 on the field, 21 in the pile.
+// (With four participants one sits out, so a round never has more than 3.)
 // ═══════════════════════════════════════════════════════════════
+export const DEAL_SIZES: Record<number, { hand: number; field: number }> = {
+  2: { hand: 10, field: 8 },
+  3: { hand: 7, field: 6 },
+}
+
 export interface DealResult {
-  playerHand: Card[]
-  aiHand: Card[]
+  hands: Card[][]
   field: Card[]
   drawPile: Card[]
-  instantWin: 'player' | 'ai' | null
+  instantWin: number | null  // seat holding all four cards of a month
 }
 
-// Split a 48-card order into hands, field and pile:
-// [0–9] player, [10–19] AI, [20–27] field, [28–47] pile (index 28 is drawn first)
-function split(deck: Card[]): Omit<DealResult, 'instantWin'> {
-  return {
-    playerHand: deck.slice(0, 10),
-    aiHand: deck.slice(10, 20),
-    field: deck.slice(20, 28),
-    drawPile: deck.slice(28),
-  }
+function sizes(players: number) {
+  const s = DEAL_SIZES[players]
+  if (!s) throw new Error(`deal: ${players} players not supported`)
+  return s
 }
 
-function bombOwner(playerHand: Card[], aiHand: Card[]): DealResult['instantWin'] {
-  const p = Object.values(countByMonth(playerHand)).some(v => v === 4)
-  const a = Object.values(countByMonth(aiHand)).some(v => v === 4)
-  return p && !a ? 'player' : a && !p ? 'ai' : null
+// Split a 48-card order into hands, field and pile: the hands first (seat 0,
+// seat 1, …), then the field, then the pile (its first card is drawn first).
+function split(deck: Card[], players: number): Omit<DealResult, 'instantWin'> {
+  const { hand, field } = sizes(players)
+  const hands = Array.from({ length: players }, (_, i) => deck.slice(i * hand, (i + 1) * hand))
+  const f = players * hand
+  return { hands, field: deck.slice(f, f + field), drawPile: deck.slice(f + field) }
+}
+
+const hasBomb = (hand: Card[]) => Object.values(countByMonth(hand)).some(v => v === 4)
+
+// The one seat holding all four cards of a month, or null (none, or several)
+function bombOwner(hands: Card[][]): number | null {
+  const owners = hands.flatMap((h, i) => (hasBomb(h) ? [i] : []))
+  return owners.length === 1 ? owners[0] : null
 }
 
 /**
- * Deal a round. Pass `order` (all 48 cards) to deal a fixed deck — used by
- * scripted tests; it skips the reshuffle rules but still detects instant wins.
+ * Deal a round for `players` seats. Pass `order` (all 48 cards) to deal a
+ * fixed deck — used by scripted tests; it skips the reshuffle rules but still
+ * detects instant wins.
  */
-export function deal(order?: Card[]): DealResult {
+export function deal(players = 2, order?: Card[]): DealResult {
+  sizes(players)
   if (order) {
     if (order.length !== 48 || new Set(order.map(c => c.id)).size !== 48) {
       throw new Error('deal(order): need all 48 distinct cards')
     }
-    const parts = split(order)
-    return { ...parts, instantWin: bombOwner(parts.playerHand, parts.aiHand) }
+    const parts = split(order, players)
+    return { ...parts, instantWin: bombOwner(parts.hands) }
   }
   for (let attempt = 0; attempt < 20; attempt++) {
-    const deck = shuffle(DECK)
-    // 2-player (Matgo) rules: 10 cards each, 8 on field, 20 draw pile
-    const playerHand = deck.slice(0, 10)
-    const aiHand = deck.slice(10, 20)
-    const field = deck.slice(20, 28)
-    const drawPile = deck.slice(28)
+    const parts = split(shuffle(DECK), players)
 
     // Rule: if 4 cards of same month on field → reshuffle
-    const fieldCounts = countByMonth(field)
-    if (Object.values(fieldCounts).some(v => v >= 4)) continue
+    if (Object.values(countByMonth(parts.field)).some(v => v >= 4)) continue
 
-    // Rule: if any player has all 4 cards of same month → instant win
-    const playerCounts = countByMonth(playerHand)
-    const aiCounts = countByMonth(aiHand)
-    const playerBomb = Object.entries(playerCounts).find(([, v]) => v === 4)?.[0]
-    const aiBomb = Object.entries(aiCounts).find(([, v]) => v === 4)?.[0]
+    // Rule: if more than one player holds all 4 cards of a month → reshuffle;
+    // a single one wins instantly
+    if (parts.hands.filter(hasBomb).length > 1) continue
 
-    // Rule: if BOTH have a bomb simultaneously → reshuffle
-    if (playerBomb && aiBomb) continue
-
-    return {
-      playerHand,
-      aiHand,
-      field,
-      drawPile,
-      instantWin: playerBomb ? 'player' : aiBomb ? 'ai' : null,
-    }
+    return { ...parts, instantWin: bombOwner(parts.hands) }
   }
   // Fallback: accept whatever deck, still check rules
-  const deck = shuffle(DECK)
-  const playerHand = deck.slice(0, 10)
-  const aiHand = deck.slice(10, 20)
-  const playerCounts = countByMonth(playerHand)
-  const aiCounts = countByMonth(aiHand)
-  const playerBomb = Object.entries(playerCounts).find(([, v]) => v === 4)?.[0]
-  const aiBomb = Object.entries(aiCounts).find(([, v]) => v === 4)?.[0]
-  return {
-    playerHand,
-    aiHand,
-    field: deck.slice(20, 28),
-    drawPile: deck.slice(28),
-    instantWin: playerBomb && !aiBomb ? 'player' : !playerBomb && aiBomb ? 'ai' : null,
-  }
+  const parts = split(shuffle(DECK), players)
+  return { ...parts, instantWin: bombOwner(parts.hands) }
 }

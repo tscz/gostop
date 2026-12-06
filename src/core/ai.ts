@@ -1,5 +1,6 @@
 import { CardType } from './cards'
 import { cardValue } from './scoring'
+import { HUMAN } from './gameState'
 import type { GameState } from './gameState'
 import type { Card } from './cards'
 
@@ -12,13 +13,14 @@ function playValue(card: Card, field: Card[]): number {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// AI CARD SELECTION
+// AI CARD SELECTION — for the AI seat to move (state.turn)
 // ═══════════════════════════════════════════════════════════════
 export function selectAiCard(state: GameState): Card {
+  const hand = state.players[state.turn].hand
   let best: Card | null = null
   let bestScore = -Infinity
 
-  for (const card of state.aiHand) {
+  for (const card of hand) {
     const s = playValue(card, state.field)
     if (s > bestScore) {
       bestScore = s
@@ -26,7 +28,7 @@ export function selectAiCard(state: GameState): Card {
     }
   }
 
-  return best ?? state.aiHand[0]
+  return best ?? hand[0]
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -40,7 +42,7 @@ export interface PlayerSuggestion {
 }
 
 export function suggestPlayerCard(state: GameState): PlayerSuggestion | null {
-  const hand = state.playerHand
+  const hand = state.players[HUMAN].hand
   if (!hand.length) return null
 
   let best: PlayerSuggestion | null = null

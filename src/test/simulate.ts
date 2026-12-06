@@ -1,13 +1,14 @@
 // Test kit: drive complete rounds through the real store and check the rules
 // after every single action. Used by simulation.test.ts and scenarios.test.ts.
-import { useGameStore } from '../store/gameStore'
-import { GamePhase } from '../core/gameState'
+// Works for every table size: seat 0 is you, the other seats are AI players.
+import { useGameStore, newSession } from '../store/gameStore'
+import { GamePhase, HUMAN } from '../core/gameState'
 import { DECK, MONTHS } from '../core/cards'
 import { calcScore, cardValue } from '../core/scoring'
 import { suggestPlayerCard } from '../core/ai'
-import { initState, detectShake, detectPoktan } from '../core/rules'
+import { initState, detectShake, detectPoktan, goStopThreshold } from '../core/rules'
 import en from '../i18n/en.json'
-import { seededRandom, setRandom, countByMonth } from '../core/deck'
+import { seededRandom, setRandom, countByMonth, DEAL_SIZES } from '../core/deck'
 import type { GameState } from '../core/gameState'
 import type { Card } from '../core/cards'
 import type { Rng } from '../core/deck'
@@ -17,6 +18,7 @@ const store = () => useGameStore.getState()
 const isJunk = (c: Card) => c.type === 'junk' || c.type === 'double_junk'
 const ids = (cs: Card[]) => cs.map(c => c.id)
 const minus = (a: Card[], b: Card[]) => a.filter(x => !b.some(y => y.id === x.id))
+const me = (s: GameState) => s.players[HUMAN]
 
 // ── Player strategies ─────────────────────────────────────────────────────────
 export interface Decision {
@@ -34,7 +36,7 @@ export function strategies(rnd: Rng): Record<string, Decision> {
   return {
     // Every legal choice at random — explores odd paths (early skips, random GO)
     random: {
-      card: s => pick(s.playerHand),
+      card: s => pick(me(s).hand),
       choose: s => pick(s.pendingChoose!.matches),
       goOrStop: () => (rnd() < 0.5 ? 'go' : 'stop'),
       shake: () => rnd() < 0.5,
@@ -54,14 +56,14 @@ export function strategies(rnd: Rng): Record<string, Decision> {
     goHappy: {
       card: best,
       choose: s => s.pendingChoose!.matches[0],
-      goOrStop: s => (s.goCount < 4 ? 'go' : 'stop'),
+      goOrStop: s => (me(s).goCount < 4 ? 'go' : 'stop'),
       shake: () => true,
       poktan: () => true,
       skipEarly: () => false,
     },
     // Weakest card first, declines every bonus
     passive: {
-      card: s => s.playerHand.reduce((a, b) => (cardValue(b) < cardValue(a) ? b : a)),
+      card: s => me(s).hand.reduce((a, b) => (cardValue(b) < cardValue(a) ? b : a)),
       choose: s => s.pendingChoose!.matches[1],
       goOrStop: () => 'stop',
       shake: () => false,
@@ -82,8 +84,8 @@ function fail(msg: string, ctx: string): never {
 
 function allCards(s: GameState): Card[] {
   return [
-    ...s.playerHand, ...s.aiHand, ...s.field, ...s.drawPile,
-    ...s.playerCaptured, ...s.aiCaptured,
+    ...s.players.flatMap(p => [...p.hand, ...p.captured]),
+    ...s.field, ...s.drawPile,
     ...(s.pendingChoose ? [s.pendingChoose.played] : []),
   ]
 }
@@ -101,9 +103,16 @@ function checkText(lines: string[], ctx: string): void {
 }
 
 export function checkState(s: GameState, ctx: string): void {
-  if (s.playerScore < 0 || s.aiScore < 0) fail('negative score', ctx)
+  const n = s.players.length
+  const threshold = goStopThreshold(n)
+  if (n < 2 || n > 3) fail(`${n} players at the table`, ctx)
+  if (s.players[HUMAN].id !== 0) fail('seat 0 is not you', ctx)
+  if (new Set(s.players.map(p => p.id)).size !== n) fail('duplicate participant at the table', ctx)
+  if (s.sittingOut !== null && s.players.some(p => p.id === s.sittingOut)) fail('the sitting-out player is at the table', ctx)
+  if (s.turn < 0 || s.turn >= n) fail(`turn ${s.turn} is not a seat`, ctx)
+  if (s.players.some(p => p.score < 0)) fail('negative score', ctx)
   if (s.lastExp) checkText(s.lastExp.lines, ctx)
-  for (const b of [...s.playerBreakdown, ...s.aiBreakdown]) {
+  for (const b of s.players.flatMap(p => p.breakdown)) {
     if (!b.label || !Number.isFinite(b.pts)) fail(`bad breakdown entry ${JSON.stringify(b)}`, ctx)
   }
   // 48 cards, each exactly once
@@ -112,38 +121,40 @@ export function checkState(s: GameState, ctx: string): void {
     fail(`card count ${all.length}, distinct ${new Set(all).size} (expected 48)`, ctx)
   }
   // A month can never have all 4 cards on the field (the 4th always captures)
-  for (const [m, n] of Object.entries(countByMonth(s.field))) {
-    if (n > 3) fail(`${n} cards of month ${m} on the field`, ctx)
+  for (const [m, c] of Object.entries(countByMonth(s.field))) {
+    if (c > 3) fail(`${c} cards of month ${m} on the field`, ctx)
   }
-  if (s.poktanSkipsRemaining < 0 || s.aiPoktanSkipsRemaining < 0) fail('negative skip counter', ctx)
-  if (s.phase === GamePhase.GOSTOP && s.turn !== 'player') fail('GO/STOP decision but turn is not the player', ctx)
+  if (s.players.some(p => p.skips < 0)) fail('negative skip counter', ctx)
+  if (s.players.some((p, i) => i !== HUMAN && (p.goCount || p.shakeCount))) fail('an AI seat called GO or shook', ctx)
+  if (s.phase === GamePhase.GOSTOP && s.turn !== HUMAN) fail('GO/STOP decision but turn is not yours', ctx)
 
   if (s.phase !== GamePhase.GAME_OVER) {
     // Live scores always equal the captured piles' value
-    const p = calcScore(s.playerCaptured).points
-    const a = calcScore(s.aiCaptured).points
-    if (s.playerScore !== p) fail(`player score ${s.playerScore} ≠ captured value ${p}`, ctx)
-    if (s.aiScore !== a) fail(`AI score ${s.aiScore} ≠ captured value ${a}`, ctx)
+    s.players.forEach((p, i) => {
+      const v = calcScore(p.captured).points
+      if (p.score !== v) fail(`seat ${i} score ${p.score} ≠ captured value ${v}`, ctx)
+    })
     // Offered specials must be real
     if (s.pendingPoktan) {
       const pk = s.pendingPoktan
-      // During the GO/STOP decision the turn is still the player's, but the
-      // pending Poktan belongs to the AI, which moves next after a GO
-      const aiNext = s.turn === 'ai' || s.phase === GamePhase.GOSTOP
-      const hand = aiNext ? s.aiHand : s.playerHand
+      // During your GO/STOP decision the turn is still yours, but the pending
+      // Poktan belongs to the next seat, which moves after a GO
+      const owner = s.phase === GamePhase.GOSTOP ? (s.turn + 1) % n : s.turn
+      const hand = s.players[owner].hand
       const m = pk.handCards[0].month
       if (pk.handCards.length !== 3 || pk.handCards.some(c => c.month !== m || !hand.some(h => h.id === c.id))) {
         fail('pendingPoktan does not match 3 hand cards of one month', ctx)
       }
       if (pk.fieldCard.month !== m || !s.field.some(f => f.id === pk.fieldCard.id)) fail('pendingPoktan field card missing', ctx)
     }
-    if (s.shakeCount !== s.shakenMonths.length || new Set(s.shakenMonths).size !== s.shakenMonths.length) {
-      fail(`shakeCount ${s.shakeCount} but shaken months [${s.shakenMonths}]`, ctx)
+    const you = me(s)
+    if (you.shakeCount !== you.shakenMonths.length || new Set(you.shakenMonths).size !== you.shakenMonths.length) {
+      fail(`shakeCount ${you.shakeCount} but shaken months [${you.shakenMonths}]`, ctx)
     }
     for (const sh of s.pendingShake) {
       const m = sh.handCards[0].month
-      if (s.shakenMonths.includes(m)) fail(`month ${m} offered for a second shake`, ctx)
-      if (sh.handCards.some(c => c.month !== m || !s.playerHand.some(h => h.id === c.id))) fail('pendingShake cards not in hand', ctx)
+      if (you.shakenMonths.includes(m)) fail(`month ${m} offered for a second shake`, ctx)
+      if (sh.handCards.some(c => c.month !== m || !you.hand.some(h => h.id === c.id))) fail('pendingShake cards not in hand', ctx)
       if (s.field.some(f => f.month === m)) fail('pendingShake offered while that month is on the field', ctx)
     }
     if (s.phase === GamePhase.CHOOSE_MATCH) {
@@ -154,20 +165,22 @@ export function checkState(s: GameState, ctx: string): void {
     }
   } else {
     // Final scores equal their itemised breakdown
-    for (const [who, score, bd] of [['player', s.playerScore, s.playerBreakdown], ['ai', s.aiScore, s.aiBreakdown]] as const) {
-      const sum = bd.reduce((t, b) => t + b.pts, 0)
-      if (score !== sum) fail(`${who} final score ${score} ≠ breakdown sum ${sum}`, ctx)
-    }
+    s.players.forEach((p, i) => {
+      const sum = p.breakdown.reduce((t, b) => t + b.pts, 0)
+      if (p.score !== sum) fail(`seat ${i} final score ${p.score} ≠ breakdown sum ${sum}`, ctx)
+    })
     if (s.isNagari && s.winner !== null) fail('nagari with a winner', ctx)
-    if (s.winner === 'player' && !(s.playerScore > s.aiScore)) fail('player wins without the higher score', ctx)
-    if (s.winner === 'ai' && !(s.aiScore > s.playerScore)) fail('AI wins without the higher score', ctx)
+    if (typeof s.winner === 'number') {
+      const w = s.winner
+      if (s.players.some((p, i) => i !== w && p.score >= s.players[w].score)) fail(`seat ${w} wins without the highest score`, ctx)
+    }
     if (s.endReason === 'natural') {
-      // Every turn was used: both hands and the pile are empty
-      if (s.playerHand.length || s.aiHand.length || s.drawPile.length) {
-        fail(`natural end with cards left (player ${s.playerHand.length}, AI ${s.aiHand.length}, pile ${s.drawPile.length})`, ctx)
+      // Every turn was used: all hands and the pile are empty
+      if (s.players.some(p => p.hand.length) || s.drawPile.length) {
+        fail(`natural end with cards left (hands ${s.players.map(p => p.hand.length)}, pile ${s.drawPile.length})`, ctx)
       }
-      const nagari = s.goCount === 0 && s.playerScore < 7 && s.aiScore < 7
-      if (nagari !== s.isNagari) fail(`isNagari=${s.isNagari} but scores ${s.playerScore}:${s.aiScore}, GO ${s.goCount}`, ctx)
+      const nagari = s.players.every(p => p.goCount === 0 && p.score < threshold)
+      if (nagari !== s.isNagari) fail(`isNagari=${s.isNagari} but scores ${s.players.map(p => p.score).join(':')}, GO ${me(s).goCount}`, ctx)
     }
   }
 }
@@ -176,21 +189,29 @@ export function checkTransition(prev: GameState, next: GameState, action: Action
   checkState(next, ctx)
   if (prev.phase === GamePhase.GAME_OVER) fail('action after game over', ctx)
 
+  const n = prev.players.length
   const moverIsAI = action === 'ai'
+  const mover = moverIsAI ? prev.turn : HUMAN
+  if (moverIsAI && mover === HUMAN) fail('AI move on your turn', ctx)
   const moved = ['play', 'choose', 'poktan', 'skip', 'ai'].includes(action) && next.phase !== GamePhase.CHOOSE_MATCH
-  // Captures: mover never loses cards; the opponent only loses stolen junk;
-  // every other newly captured card has a same-month partner.
-  const [mPrev, mNext, oPrev, oNext] = moverIsAI
-    ? [prev.aiCaptured, next.aiCaptured, prev.playerCaptured, next.playerCaptured]
-    : [prev.playerCaptured, next.playerCaptured, prev.aiCaptured, next.aiCaptured]
+  // Captures: mover never loses cards; opponents only lose stolen junk (one
+  // each per steal); every other newly captured card has a same-month partner.
+  const mPrev = prev.players[mover].captured
+  const mNext = next.players[mover].captured
   if (minus(mPrev, mNext).length) fail('mover lost captured cards', ctx)
   if (moved) {
-    const stolen = minus(oPrev, oNext)
     const gained = minus(mNext, mPrev)
-    if (minus(oNext, oPrev).length) fail('opponent gained captured cards on the mover\'s turn', ctx)
-    if (stolen.some(c => !isJunk(c))) fail('stole a non-junk card', ctx)
+    let stolen: Card[] = []
+    prev.players.forEach((p, i) => {
+      if (i === mover) return
+      const q = next.players[i]
+      const lost = minus(p.captured, q.captured)
+      if (minus(q.captured, p.captured).length) fail(`seat ${i} gained captured cards on seat ${mover}'s turn`, ctx)
+      if (lost.some(c => !isJunk(c))) fail('stole a non-junk card', ctx)
+      if (lost.length > 2) fail(`stole ${lost.length} cards from seat ${i} in one move`, ctx)
+      stolen = [...stolen, ...lost]
+    })
     if (minus(stolen, gained).length) fail('stolen card went missing', ctx)
-    if (stolen.length > 2) fail(`stole ${stolen.length} cards in one move`, ctx)
     const won = minus(gained, stolen)
     for (const c of won) {
       if (won.filter(o => o.month === c.month).length < 2) fail(`captured ${MONTHS[c.month - 1].ko} (${c.id}) without a same-month partner`, ctx)
@@ -199,45 +220,48 @@ export function checkTransition(prev: GameState, next: GameState, action: Action
     const drew = prev.drawPile.length - next.drawPile.length
     if (drew !== Math.min(1, prev.drawPile.length)) fail(`move drew ${drew} cards`, ctx)
     // Hand cards used: 1 for a play, 3 for a Poktan, 0 for a skip
-    const handPrev = moverIsAI ? prev.aiHand.length : prev.playerHand.length + (prev.pendingChoose ? 1 : 0)
-    const handNext = moverIsAI ? next.aiHand.length : next.playerHand.length
-    const used = handPrev - handNext
+    const handPrev = prev.players[mover].hand.length + (!moverIsAI && prev.pendingChoose ? 1 : 0)
+    const used = handPrev - next.players[mover].hand.length
     const expected = action === 'poktan' || (moverIsAI && prev.pendingPoktan) ? 3
-      : action === 'skip' || (moverIsAI && prev.aiHand.length === 0) ? 0 : 1
+      : action === 'skip' || (moverIsAI && prev.players[mover].hand.length === 0) ? 0 : 1
     if (used !== expected) fail(`${action} used ${used} hand cards, expected ${expected}`, ctx)
     if (next.history.length !== prev.history.length + 1) fail('move did not add exactly one history entry', ctx)
+    if (next.history[next.history.length - 1].who !== mover) fail('history entry names the wrong mover', ctx)
     if (next.phase !== GamePhase.GAME_OVER) {
-      const expectTurn = moverIsAI || next.phase === GamePhase.GOSTOP ? 'player' : 'ai'
+      const expectTurn = next.phase === GamePhase.GOSTOP ? HUMAN : (mover + 1) % n
       if (next.turn !== expectTurn) fail(`turn is ${next.turn} after ${action}, expected ${expectTurn}`, ctx)
     }
-    // GO/STOP is offered exactly when the player reached 7 (and gained since the last GO)
+    // GO/STOP is offered exactly when you reached the threshold (and gained since the last GO)
     if (!moverIsAI && next.phase !== GamePhase.GAME_OVER) {
-      const due = next.playerScore >= 7 && (next.goCount === 0 || next.playerScore > next.scoreAtLastGo)
-      if (due !== (next.phase === GamePhase.GOSTOP)) fail(`GO/STOP offered=${next.phase === GamePhase.GOSTOP}, due=${due} at ${next.playerScore} pts`, ctx)
+      const y = me(next)
+      const due = y.score >= goStopThreshold(n) && (y.goCount === 0 || y.score > y.scoreAtLastGo)
+      if (due !== (next.phase === GamePhase.GOSTOP)) fail(`GO/STOP offered=${next.phase === GamePhase.GOSTOP}, due=${due} at ${y.score} pts`, ctx)
     }
   }
-  // Completeness: when it's the player's move, every legal special is offered
-  if (next.phase === GamePhase.SELECT && next.turn === 'player' && moved) {
-    const shakes = detectShake(next.playerHand, next.field, next.shakenMonths).map(x => x.handCards[0].month).sort()
+  // Completeness: when it's your move, every legal special is offered
+  if (next.phase === GamePhase.SELECT && next.turn === HUMAN && moved) {
+    const y = me(next)
+    const shakes = detectShake(y.hand, next.field, y.shakenMonths).map(x => x.handCards[0].month).sort()
     const offered = next.pendingShake.map(x => x.handCards[0].month).sort()
     if (shakes.join() !== offered.join()) fail(`Shake offered for [${offered}] but eligible [${shakes}]`, ctx)
-    const pk = detectPoktan(next.playerHand, next.field)
+    const pk = detectPoktan(y.hand, next.field)
     if (!!pk !== !!next.pendingPoktan) fail(`Poktan offered=${!!next.pendingPoktan}, eligible=${!!pk}`, ctx)
   }
-  if (next.goCount < prev.goCount) fail('GO count went down', ctx)
-  if (action === 'ai' && prev.aiHand.length === 0 && prev.aiPoktanSkipsRemaining > 0) {
-    if (next.aiPoktanSkipsRemaining !== prev.aiPoktanSkipsRemaining - 1) fail('AI bonus draw did not use a skip', ctx)
+  if (me(next).goCount < me(prev).goCount) fail('GO count went down', ctx)
+  if (moverIsAI && prev.players[mover].hand.length === 0 && prev.players[mover].skips > 0) {
+    if (next.players[mover].skips !== prev.players[mover].skips - 1) fail('AI bonus draw did not use a skip', ctx)
   }
   if (next.endReason === 'aiStop') {
-    const raw = calcScore(next.aiCaptured).points
-    if (raw < 7) fail(`AI stopped with only ${raw} points`, ctx)
+    const raw = calcScore(next.players[mover].captured).points
+    if (raw < goStopThreshold(n)) fail(`AI stopped with only ${raw} points`, ctx)
+    if (next.winner !== mover) fail('the AI that stopped did not win', ctx)
   }
 
   if (action === 'shake') {
-    if (next.shakeCount !== prev.shakeCount + 1) fail('shake did not count', ctx)
-    if (ids(next.playerHand).join() !== ids(prev.playerHand).join() || next.turn !== 'player') fail('shake changed hand or turn', ctx)
+    if (me(next).shakeCount !== me(prev).shakeCount + 1) fail('shake did not count', ctx)
+    if (ids(me(next).hand).join() !== ids(me(prev).hand).join() || next.turn !== HUMAN) fail('shake changed hand or turn', ctx)
   }
-  if (action === 'go' && (next.goCount !== prev.goCount + 1 || next.turn !== 'ai')) fail('GO did not count or pass the turn', ctx)
+  if (action === 'go' && (me(next).goCount !== me(prev).goCount + 1 || next.turn !== 1)) fail('GO did not count or pass the turn', ctx)
 }
 
 // ── Round driver ──────────────────────────────────────────────────────────────
@@ -260,13 +284,13 @@ export function playToEnd(d: Decision, ctx: string, maxActions = 120): RoundLog 
       action === 'go' ? api.callGo() : api.callStop()
     } else if (s.phase === GamePhase.CHOOSE_MATCH) {
       action = 'choose'; api.chooseMatch(d.choose(s))
-    } else if (s.turn === 'ai') {
+    } else if (s.turn !== HUMAN) {
       action = 'ai'; api.playAiTurn()
     } else if (s.pendingShake.length && d.shake(s)) {
       action = 'shake'; api.declareShake(s.pendingShake[0])
     } else if (s.pendingPoktan && d.poktan(s)) {
       action = 'poktan'; api.declarePoktan()
-    } else if (s.poktanSkipsRemaining > 0 && (!s.playerHand.length || d.skipEarly(s))) {
+    } else if (me(s).skips > 0 && (!me(s).hand.length || d.skipEarly(s))) {
       action = 'skip'; api.skipHandCard()
     } else {
       action = 'play'; api.playCard(d.card(s))
@@ -279,27 +303,32 @@ export function playToEnd(d: Decision, ctx: string, maxActions = 120): RoundLog 
   fail(`round did not finish within ${maxActions} actions`, ctx)
 }
 
-/** Start a fresh session dealt from `seed`. */
-export function dealSeeded(seed: number): void {
+/** Start a fresh session dealt from `seed` (participants: you + 1–3 AI). */
+export function dealSeeded(seed: number, participants = 2): void {
   setRandom(seededRandom(seed))
-  store().endSession()
+  store().endSession(participants)
 }
 
 /** Start a session from a fixed deck order. */
-export function dealFixed(deck: Card[], nagariMultiplier = 1): void {
+export function dealFixed(deck: Card[], nagariMultiplier = 1, participants = 2): void {
   useGameStore.setState({
-    state: initState({ deck, nagariMultiplier }),
-    session: { round: 1, playerTotal: 0, aiTotal: 0, rounds: [], nagariMultiplier },
+    state: initState({ deck, nagariMultiplier, participants }),
+    session: newSession(participants, nagariMultiplier),
   })
 }
 
 /**
  * Build a full deck order from the cards a scenario cares about. Unlisted
  * slots are filled round-robin across months the scenario doesn't use, so the
- * filler doesn't create accidental matches.
+ * filler doesn't create accidental matches. `players` = seats at the table
+ * (2: you + AI, 3: you + AI + AI2).
  */
-export function rig(spec: { player?: number[]; ai?: number[]; field?: number[]; pile?: number[] }): Card[] {
-  const used = new Set([...(spec.player ?? []), ...(spec.ai ?? []), ...(spec.field ?? []), ...(spec.pile ?? [])])
+export function rig(
+  spec: { player?: number[]; ai?: number[]; ai2?: number[]; field?: number[]; pile?: number[] },
+  players = 2,
+): Card[] {
+  const handSpecs = [spec.player, spec.ai, spec.ai2].slice(0, players)
+  const used = new Set([...handSpecs.flatMap(h => h ?? []), ...(spec.field ?? []), ...(spec.pile ?? [])])
   const months = new Set([...used].map(id => card(id).month))
   const rest = DECK.filter(c => !used.has(c.id))
   // round-robin: unused months first, one card per month per pass
@@ -315,9 +344,9 @@ export function rig(spec: { player?: number[]; ai?: number[]; field?: number[]; 
     while (out.length < n) out.push(filler.shift()!)
     return out
   }
-  const player = take(spec.player, 10)
-  const ai = take(spec.ai, 10)
-  const field = take(spec.field, 8)
-  const pile = take(spec.pile, 20)
-  return [...player, ...ai, ...field, ...pile]
+  const { hand, field } = DEAL_SIZES[players]
+  const hands = handSpecs.map(h => take(h, hand))
+  const f = take(spec.field, field)
+  const pile = take(spec.pile, 48 - players * hand - field)
+  return [...hands.flat(), ...f, ...pile]
 }

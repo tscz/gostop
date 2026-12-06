@@ -3,13 +3,13 @@ import { flushSync } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { useGameStore } from '../store/gameStore'
-import { GamePhase } from '../core/gameState'
+import { GamePhase, HUMAN } from '../core/gameState'
 import { selectAiCard, suggestPlayerCard } from '../core/ai'
 import { cardValue } from '../core/scoring'
 import { breakdownLabel } from '../core/labels'
 import { DECK, MONTHS } from '../core/cards'
 import type { Card } from '../core/cards'
-import type { ScoreBreakdown } from '../core/gameState'
+import type { ScoreBreakdown, Seat } from '../core/gameState'
 import { blip, buzz, cardSound } from '../lib/feedback'
 import { planThrow } from '../lib/throwPlan'
 import type { Staged } from '../lib/throwPlan'
@@ -19,10 +19,11 @@ import CapturedArea from './CapturedArea'
 import Header from './Header'
 import HelpModal from './HelpModal'
 import { CaptureSummary, ScoreButton } from './PlayerStrip'
+import { participantLabel, participantName, participantStyle } from '../lib/participants'
 
 const HINTS_PER_ROUND = 3
 // Breakdown entries that are multipliers/penalties, not combos worth celebrating
-const NON_COMBO_KEYS = new Set(['go_bonus', 'shake_bonus', 'gobak', 'gwangbak', 'pibak', 'nagari_bonus', 'bomb'])
+const NON_COMBO_KEYS = new Set(['go_bonus', 'shake_bonus', 'gobak', 'gwangbak', 'pibak', 'nagari_bonus', 'bomb', 'each_pays'])
 
 // Move pacing (ms). One table so the feel can be tuned in one place.
 const T = {
@@ -50,6 +51,10 @@ const TYPE_KEY: Record<string, string> = {
 export default function GameBoard() {
   const { t } = useTranslation()
   const { state: g, session, playCard, chooseMatch, declarePoktan, declareShake, callGo, callStop, skipHandCard, newGame, playAiTurn } = useGameStore()
+  const me = g.players[HUMAN]
+  const participants = session.participants
+  // Seat index → "🦊 AI 2" (or "🤖 AI" in a two-player session)
+  const nameOf = (seat: number) => participantLabel(g.players[seat].id, participants, t)
   // Every step of a move animation is a timer here, so it can be cancelled as one
   const moveTimers = useRef<ReturnType<typeof setTimeout>[]>([])
   const later = (ms: number, fn: () => void) => { moveTimers.current.push(setTimeout(fn, ms)) }
@@ -71,7 +76,8 @@ export default function GameBoard() {
     })
   const [helpOpen, setHelpOpen] = useState(false)
   const [shakeWhy, setShakeWhy] = useState(false)
-  const [aiRevealCard, setAiRevealCard] = useState<Card | null>(null)
+  // The card an AI is about to throw, shown face-up in that AI's row
+  const [aiReveal, setAiReveal] = useState<{ seat: number; card: Card } | null>(null)
   const [drawnCard, setDrawnCard] = useState<Card | null>(null)
   // match-highlighting state
   const [selectedHandCard, setSelectedHandCard] = useState<Card | null>(null)
@@ -104,7 +110,7 @@ export default function GameBoard() {
     setBusy(true)
     let at = opts.startAt ?? 0
     if (plan.hand.length) {
-      later(at, () => { setAiRevealCard(null); setStaged(plan.hand) })
+      later(at, () => { setAiReveal(null); setStaged(plan.hand) })
       later(at + T.land, () => slap(who, target !== null))
       at += T.throwRest
     }
@@ -192,30 +198,32 @@ export default function GameBoard() {
 
   // Celebrate newly unlocked player combos (오광, 고도리, 홍단 …)
   useEffect(() => {
-    const fresh = g.playerBreakdown.find(b => !NON_COMBO_KEYS.has(b.key) && !prevPlayerKeys.current.has(b.key))
-    prevPlayerKeys.current = new Set(g.playerBreakdown.map(b => b.key))
+    const fresh = me.breakdown.find(b => !NON_COMBO_KEYS.has(b.key) && !prevPlayerKeys.current.has(b.key))
+    prevPlayerKeys.current = new Set(me.breakdown.map(b => b.key))
     if (!fresh || g.phase === GamePhase.GAME_OVER) return
     setCelebration(fresh)
     buzz([20, 60, 20])
     blip('chord')
     const id = setTimeout(() => setCelebration(null), 2200)
     return () => clearTimeout(id)
-  }, [g.playerBreakdown]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [me.breakdown]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // AI turn: pause → reveal its card in the AI row → throw it onto the table →
   // flip + throw the pile card → commit. Same sequence as the player's move.
+  const moverHandSize = g.players[g.turn]?.hand.length ?? 0
   useEffect(() => {
-    if (g.turn === 'ai' && g.phase === GamePhase.SELECT) {
+    if (g.turn !== HUMAN && g.phase === GamePhase.SELECT) {
+      const seat = g.turn
       const poktan = g.pendingPoktan
       // Empty hand → the AI is taking a post-poktan bonus draw: only the pile flips
-      const card = poktan ? poktan.handCards[0] : g.aiHand.length ? selectAiCard(g) : null
+      const card = poktan ? poktan.handCards[0] : moverHandSize ? selectAiCard(g) : null
       const thrown = poktan ? poktan.handCards : card ? [card] : []
       // Same capture the rules engine will make (highest-value match)
       const matches = card ? g.field.filter(f => f.month === card.month) : []
       const target = poktan
         ? poktan.fieldCard
         : matches.length ? matches.reduce((a, b) => (cardValue(b) >= cardValue(a) ? b : a)) : null
-      if (card) later(T.aiStart, () => { setToastVisible(false); setAiRevealCard(card) })
+      if (card) later(T.aiStart, () => { setToastVisible(false); setAiReveal({ seat, card }) })
       runThrow({
         who: 'ai',
         thrown,
@@ -228,16 +236,16 @@ export default function GameBoard() {
       clearMove()
       setStaged([])
       setBusy(false)
-      setAiRevealCard(null)
+      setAiReveal(null)
       setDrawnCard(null)
     }
-  }, [g.turn, g.phase, g.aiHand.length, playAiTurn]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [g.turn, g.phase, moverHandSize, playAiTurn]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => clearMove, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clear selection when it's no longer the player's turn
   useEffect(() => {
-    if (g.turn !== 'player' || g.phase !== GamePhase.SELECT) { setSelectedHandCard(null); setHint(null) }
+    if (g.turn !== HUMAN || g.phase !== GamePhase.SELECT) { setSelectedHandCard(null); setHint(null) }
   }, [g.turn, g.phase])
 
   // Responsive card sizes — larger on wide desktop
@@ -250,20 +258,19 @@ export default function GameBoard() {
   }), [is2xl])
 
   // Block player interaction while a move is animating
-  const isPlayer = g.turn === 'player' && g.phase === GamePhase.SELECT && !drawnCard && !busy
+  const isPlayer = g.turn === HUMAN && g.phase === GamePhase.SELECT && !drawnCard && !busy
   const isGoStop = g.phase === GamePhase.GOSTOP
   const isChoose = g.phase === GamePhase.CHOOSE_MATCH
-  const isAI = g.turn === 'ai' && g.phase === GamePhase.SELECT
+  const isAI = g.turn !== HUMAN && g.phase === GamePhase.SELECT
   const isOver = g.phase === GamePhase.GAME_OVER
   const canPoktan = isPlayer && g.pendingPoktan !== null
   const canShake = isPlayer && g.pendingShake.length > 0
-  const canSkip = isPlayer && g.poktanSkipsRemaining > 0
+  const canSkip = isPlayer && me.skips > 0
   // Covers SELECT, GOSTOP, CHOOSE_MATCH — any phase where player must act
-  const isPlayerTurn = g.turn === 'player' && !isOver
+  const isPlayerTurn = g.turn === HUMAN && !isOver
   const sheetOpen = (isChoose || canPoktan || canShake || canSkip) && !busy
 
-  const aiGlow = '0 0 0 2px rgba(248,113,113,0.7), 0 0 20px rgba(248,113,113,0.25)'
-  const playerGlow = '0 0 0 2px rgba(147,197,253,0.7), 0 0 20px rgba(147,197,253,0.25)'
+  const playerGlow = participantStyle(HUMAN).glow
 
   const toastBorder: Record<string, string> = {
     excellent: 'border-yellow-500/50', good: 'border-emerald-500/50',
@@ -320,16 +327,16 @@ export default function GameBoard() {
   const endReasonText = g.isNagari
     ? t('endNagari')
     : g.endReason === 'stop' ? t('endStop')
-    : g.endReason === 'aiStop' ? t('endAiStop')
+    : g.endReason === 'aiStop'
+      ? (participants > 2 && typeof g.winner === 'number'
+        ? t('endAiStopNamed').replace('{{name}}', nameOf(g.winner))
+        : t('endAiStop'))
     : g.endReason === 'instant' ? t('endInstant')
     : t('endNatural')
 
   // Cards on the table but not yet in state leave the hand/AI row/pile right away
   const stagedIds = new Set(staged.map(s => s.card.id))
-  const handShown = g.playerHand.filter(c => !stagedIds.has(c.id))
-  const aiStaged = g.aiHand.filter(c => stagedIds.has(c.id)).length
-  // AI face-down cards fan out with overlap so 10 cards always fit (no clipped sliver)
-  const aiBacks = Array.from({ length: Math.max(0, g.aiHand.length - aiStaged - (aiRevealCard ? 1 : 0)) })
+  const handShown = me.hand.filter(c => !stagedIds.has(c.id))
   const pileTopStaged = g.drawPile[0] !== undefined && stagedIds.has(g.drawPile[0].id)
   const pileCount = g.drawPile.length - (pileTopStaged ? 1 : 0)
   // The store updates synchronously on commit, so for one render a card can be both
@@ -384,76 +391,27 @@ export default function GameBoard() {
         {/* BOARD */}
         <div className="flex-1 flex flex-col gap-2 min-w-0">
 
-          {/* AI row */}
-          <motion.div
-            className="rounded-2xl border border-white/6 bg-white/3 px-3 py-2 relative"
-            animate={{ boxShadow: isAI ? aiGlow : 'none', opacity: isPlayerTurn ? 0.55 : 1 }}
-            transition={{ duration: 0.4 }}
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-red-400/90 font-bold text-sm flex-shrink-0">🤖 {t('aiLabel')}</span>
-              {isAI && (
-                <span className="text-yellow-300/70 text-xs flex-shrink-0">{t('aiThinks')}</span>
-              )}
-              <div className="flex items-center flex-1 min-w-0 pl-1">
-                <AnimatePresence>
-                  {aiBacks.map((_, i) => (
-                    <motion.div
-                      key={i}
-                      initial={{ scale: 0.5, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ scale: 0.5, opacity: 0 }}
-                      transition={{ type: 'spring', stiffness: 400, damping: 24 }}
-                      style={{ flexShrink: 0, marginLeft: i === 0 ? 0 : -6, filter: 'drop-shadow(-1px 0 1px rgba(0,0,0,0.8))' }}
-                    >
-                      <CardSVG card={{ id: `back_${i}`, month: 0 }} faceDown size={20} />
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-                {!g.aiHand.length && !aiRevealCard && <span className="text-slate-700 text-xs">–</span>}
-                {aiRevealCard && (
-                  // Zero-height anchor: the revealed card floats over the row instead of growing it
-                  <div className="ml-2 relative flex-shrink-0" style={{ width: sz.ai, height: 30 }}>
-                  <motion.div
-                    layoutId={`card-${aiRevealCard.id}`}
-                    style={{ position: 'absolute', left: 0, top: -4, width: sz.ai, height: Math.round(sz.ai * 1.52), zIndex: 20 }}
-                  >
-                    <motion.div
-                      style={{ position: 'absolute', transformOrigin: 'center' }}
-                      animate={{ scaleX: [1, 0, 0] }}
-                      transition={{ duration: 0.7, times: [0, 0.45, 1], ease: 'easeInOut' }}
-                    >
-                      <CardSVG card={{ id: 'back_reveal', month: 0 }} faceDown size={sz.ai} />
-                    </motion.div>
-                    <motion.div
-                      style={{ position: 'absolute', transformOrigin: 'center' }}
-                      animate={{ scaleX: [0, 0, 1] }}
-                      transition={{ duration: 0.7, times: [0, 0.45, 1], ease: 'easeInOut' }}
-                    >
-                      <CardSVG card={aiRevealCard} size={sz.ai} />
-                    </motion.div>
-                  </motion.div>
-                  </div>
-                )}
-              </div>
-              <ScoreButton
-                label={`🤖 ${t('aiLabel')}`}
-                score={g.aiScore}
-                breakdown={g.aiBreakdown}
-                captured={g.aiCaptured}
-                accent="text-red-300"
-              />
-            </div>
-            <div className="mt-1.5">
-              <CaptureSummary
-                label={`🤖 ${t('aiLabel')}`}
-                score={g.aiScore}
-                breakdown={g.aiBreakdown}
-                captured={g.aiCaptured}
-                accent="text-red-300"
-              />
-            </div>
-          </motion.div>
+          {/* AI rows — one per opponent at the table */}
+          {g.players.map((p, seat) => seat === HUMAN ? null : (
+            <OpponentRow
+              key={p.id}
+              seat={p}
+              name={nameOf(seat)}
+              active={isAI && g.turn === seat}
+              dimmed={isPlayerTurn || (isAI && g.turn !== seat)}
+              compact={g.players.length > 2}
+              stagedIds={stagedIds}
+              reveal={aiReveal?.seat === seat ? aiReveal.card : null}
+              revealSize={sz.ai}
+            />
+          ))}
+
+          {/* With four participants one AI sits out each round */}
+          {g.sittingOut !== null && !isOver && (
+            <p className="text-white/40 text-[11px] px-1 -mt-1">
+              💤 {t('sitsOut').replace('{{name}}', participantLabel(g.sittingOut, participants, t))}
+            </p>
+          )}
 
           {/* Nagari multiplier — stable indicator, shown between rounds */}
           {g.nagariMultiplier > 1 && !isOver && (
@@ -601,7 +559,7 @@ export default function GameBoard() {
                 )}
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
-                {isPlayer && g.playerHand.length > 0 && (
+                {isPlayer && me.hand.length > 0 && (
                   <button
                     onClick={showHint}
                     disabled={hintsLeft <= 0}
@@ -612,9 +570,9 @@ export default function GameBoard() {
                 )}
                 <ScoreButton
                   label={`👤 ${t('you')}`}
-                  score={g.playerScore}
-                  breakdown={g.playerBreakdown}
-                  captured={g.playerCaptured}
+                  score={me.score}
+                  breakdown={me.breakdown}
+                  captured={me.captured}
                   accent="text-blue-300"
                 />
               </div>
@@ -625,9 +583,9 @@ export default function GameBoard() {
             <div className="mb-2">
               <CaptureSummary
                 label={`👤 ${t('you')}`}
-                score={g.playerScore}
-                breakdown={g.playerBreakdown}
-                captured={g.playerCaptured}
+                score={me.score}
+                breakdown={me.breakdown}
+                captured={me.captured}
                 accent="text-blue-300"
               />
             </div>
@@ -666,7 +624,7 @@ export default function GameBoard() {
                   )
                 })}
               </AnimatePresence>
-              {!g.playerHand.length && <span className="text-slate-700 text-xs">–</span>}
+              {!me.hand.length && <span className="text-slate-700 text-xs">–</span>}
             </div>
 
             {/* GO / STOP */}
@@ -702,22 +660,32 @@ export default function GameBoard() {
             >
               <div className="text-center">
                 <p className="text-4xl mb-1">
-                  {g.isNagari ? '🔄' : g.winner === 'player' ? '🎉' : g.winner === 'ai' ? '🤖' : '🤝'}
+                  {g.isNagari ? '🔄'
+                    : g.winner === HUMAN ? '🎉'
+                    : typeof g.winner === 'number' ? participantStyle(g.players[g.winner].id).emoji
+                    : '🤝'}
                 </p>
                 <p className="text-yellow-300 text-xl font-black">
                   {g.isNagari
                     ? t('nagariDraw')
-                    : g.winner === 'player'
-                      ? `${t('winner')}: ${t('you')} · ${g.playerScore}${t('pts')}`
-                      : g.winner === 'ai'
-                        ? `${t('winner')}: ${t('ai')} · ${g.aiScore}${t('pts')}`
-                        : t('draw')}
+                    : typeof g.winner === 'number'
+                      ? `${t('winner')}: ${participantName(g.players[g.winner].id, participants, t)} · ${g.players[g.winner].score}${t('pts')}`
+                      : t('draw')}
                 </p>
                 <p className="text-white/75 text-sm mt-1">{endReasonText}</p>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <ResultColumn title={`👤 ${t('you')}`} score={g.playerScore} breakdown={g.playerBreakdown} empty={t('noPoints')} accent="text-blue-300" />
-                <ResultColumn title={`🤖 ${t('aiLabel')}`} score={g.aiScore} breakdown={g.aiBreakdown} empty={t('noPoints')} accent="text-red-300" />
+              <div className={`grid gap-2 ${g.players.length > 2 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2'}`}>
+                {g.players.map((p, seat) => (
+                  <ResultColumn
+                    key={p.id}
+                    title={nameOf(seat)}
+                    score={p.score}
+                    breakdown={p.breakdown}
+                    empty={t('noPoints')}
+                    accent={participantStyle(p.id).accent}
+                    fromName={id => participantLabel(id, participants, t)}
+                  />
+                ))}
               </div>
               <button
                 onClick={newGame}
@@ -739,14 +707,12 @@ export default function GameBoard() {
               <p className="text-white/30 text-[10px] uppercase tracking-widest">{t('sessionTitle')}</p>
             </div>
             <div className="flex gap-4 mb-2">
-              <div className="text-center">
-                <p className="text-blue-300 text-lg font-black tabular-nums">{session.playerTotal}</p>
-                <p className="text-blue-300/50 text-[10px]">👤 {t('sessionTotal')}</p>
-              </div>
-              <div className="text-center">
-                <p className="text-red-300 text-lg font-black tabular-nums">{session.aiTotal}</p>
-                <p className="text-red-300/50 text-[10px]">🤖 {t('sessionTotal')}</p>
-              </div>
+              {session.totals.map((total, id) => (
+                <div key={id} className="text-center">
+                  <p className={`${participantStyle(id).accent} text-lg font-black tabular-nums`}>{total}</p>
+                  <p className={`${participantStyle(id).accent} opacity-50 text-[10px]`}>{participantStyle(id).emoji} {t('sessionTotal')}</p>
+                </div>
+              ))}
               <div className="text-center ml-auto">
                 <p className="text-white/60 text-lg font-black tabular-nums">{session.round}</p>
                 <p className="text-white/30 text-[10px]">{t('sessionRound')}</p>
@@ -759,10 +725,8 @@ export default function GameBoard() {
                     <span className="text-white/30 w-5">R{r.round}</span>
                     {r.isNagari ? (
                       <span className="text-purple-300/70 flex-1">🔄 {t('nagariShort')}</span>
-                    ) : r.winner === 'player' ? (
-                      <span className="text-blue-300/70 flex-1">👤 +{r.playerScore}{t('pts')}</span>
-                    ) : r.winner === 'ai' ? (
-                      <span className="text-red-300/70 flex-1">🤖 +{r.aiScore}{t('pts')}</span>
+                    ) : typeof r.winner === 'number' ? (
+                      <span className={`${participantStyle(r.winner).accent} opacity-70 flex-1`}>{participantStyle(r.winner).emoji} +{r.score}{t('pts')}</span>
                     ) : (
                       <span className="text-white/40 flex-1">{t('draw')}</span>
                     )}
@@ -777,17 +741,15 @@ export default function GameBoard() {
               <p className="text-white/30 text-[10px] uppercase tracking-widest mb-2">
                 {t('timeline')}
               </p>
-              <Timeline history={g.history} />
+              <Timeline history={g.history} marker={seat => (seat === HUMAN ? 'P' : participants > 2 ? String(g.players[seat]?.id ?? seat) : 'A')} />
             </div>
           )}
 
-          <div className="hidden xl:block rounded-2xl border border-white/6 bg-white/3 p-3 flex-1 overflow-y-auto">
-            <CapturedArea cards={g.playerCaptured} label={`👤 ${t('captured')}`} accent="text-blue-300/80" />
-          </div>
-
-          <div className="hidden xl:block rounded-2xl border border-white/6 bg-white/3 p-3">
-            <CapturedArea cards={g.aiCaptured} label={`🤖 ${t('captured')}`} accent="text-red-300/80" />
-          </div>
+          {g.players.map((p, seat) => (
+            <div key={p.id} className={`hidden xl:block rounded-2xl border border-white/6 bg-white/3 p-3 ${seat === HUMAN ? 'flex-1 overflow-y-auto' : ''}`}>
+              <CapturedArea cards={p.captured} label={`${participantStyle(p.id).emoji} ${t('captured')}`} accent={participantStyle(p.id).accent} />
+            </div>
+          ))}
         </div>
       </div>
 
@@ -880,7 +842,7 @@ export default function GameBoard() {
                 <div className="flex items-center gap-3">
                   <div className="flex-1 min-w-0">
                     <p className="text-cyan-300 font-black text-sm">⏭️ {t('skipAvailable')}</p>
-                    <p className="text-cyan-200/70 text-xs leading-snug">{t('skipHandCard')} · {g.poktanSkipsRemaining} {t('skipRemaining')}</p>
+                    <p className="text-cyan-200/70 text-xs leading-snug">{t('skipHandCard')} · {me.skips} {t('skipRemaining')}</p>
                   </div>
                   <button onClick={handleSkip} className="bg-cyan-700 hover:bg-cyan-600 active:scale-95 text-white font-black px-4 py-2 rounded-xl text-sm shadow-lg shadow-cyan-900/40 transition-all flex-shrink-0">
                     ⏭️ Skip
@@ -932,7 +894,7 @@ export default function GameBoard() {
               className={`rounded-xl border ${toastBorder[g.lastExp.quality] ?? toastBorder.neutral} ${toastBg[g.lastExp.quality] ?? toastBg.neutral} px-3 py-2 backdrop-blur-sm shadow-xl cursor-pointer`}
             >
               <div className="flex items-start gap-2">
-                <span className="text-xs pt-0.5">{g.lastExp.who === 'player' ? '👤' : '🤖'}</span>
+                <span className="text-xs pt-0.5">{participantStyle(g.players[g.lastExp.who]?.id ?? 0).emoji}</span>
                 <div className="flex-1 min-w-0">
                   {(toastExpanded ? g.lastExp.lines : g.lastExp.lines.slice(0, 1)).map((l, i) => (
                     <p key={i} className={`text-white/90 text-[13px] leading-snug ${toastExpanded ? '' : 'truncate'}`}>{l}</p>
@@ -970,8 +932,9 @@ export default function GameBoard() {
   )
 }
 
-function ResultColumn({ title, score, breakdown, empty, accent }: {
+function ResultColumn({ title, score, breakdown, empty, accent, fromName }: {
   title: string; score: number; breakdown: ScoreBreakdown[]; empty: string; accent: string
+  fromName: (id: number) => string  // the loser a penalty line is charged to (3+ players)
 }) {
   const { t } = useTranslation()
   return (
@@ -985,11 +948,92 @@ function ResultColumn({ title, score, breakdown, empty, accent }: {
       ) : (
         breakdown.map((b, i) => (
           <div key={i} className="flex justify-between gap-1 text-[11px] leading-snug py-0.5">
-            <span className="text-white/75 min-w-0">{b.emoji} {breakdownLabel(b, t)}</span>
+            <span className="text-white/75 min-w-0">
+              {b.emoji} {breakdownLabel(b, t)}
+              {b.from !== undefined && <span className="text-white/45"> · {t('penaltyFrom').replace('{{name}}', fromName(b.from))}</span>}
+            </span>
             <span className="text-yellow-300/90 font-bold flex-shrink-0">+{b.pts}</span>
           </div>
         ))
       )}
     </div>
+  )
+}
+
+// One AI opponent: face-down hand, the card it is about to throw, score and
+// captures. With two opponents the rows are slimmer so the table still fits.
+function OpponentRow({ seat, name, active, dimmed, compact, stagedIds, reveal, revealSize }: {
+  seat: Seat
+  name: string
+  active: boolean
+  dimmed: boolean
+  compact: boolean
+  stagedIds: Set<number>
+  reveal: Card | null
+  revealSize: number
+}) {
+  const { t } = useTranslation()
+  const style = participantStyle(seat.id)
+  const staged = seat.hand.filter(c => stagedIds.has(c.id)).length
+  // Face-down cards fan out with overlap so 10 cards always fit (no clipped sliver)
+  const backs = Array.from({ length: Math.max(0, seat.hand.length - staged - (reveal ? 1 : 0)) })
+  return (
+    <motion.div
+      className={`rounded-2xl border border-white/6 bg-white/3 px-3 relative ${compact ? 'py-1.5' : 'py-2'}`}
+      animate={{ boxShadow: active ? style.glow : 'none', opacity: dimmed ? 0.55 : 1 }}
+      transition={{ duration: 0.4 }}
+    >
+      <div className="flex items-center gap-2">
+        <span className={`${style.label} font-bold text-sm flex-shrink-0`}>{name}</span>
+        {active && (
+          <span className="text-yellow-300/70 text-xs flex-shrink-0">{t('aiThinks')}</span>
+        )}
+        <div className="flex items-center flex-1 min-w-0 pl-1">
+          <AnimatePresence>
+            {backs.map((_, i) => (
+              <motion.div
+                key={i}
+                initial={{ scale: 0.5, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.5, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+                style={{ flexShrink: 0, marginLeft: i === 0 ? 0 : -6, filter: 'drop-shadow(-1px 0 1px rgba(0,0,0,0.8))' }}
+              >
+                <CardSVG card={{ id: `back_${seat.id}_${i}`, month: 0 }} faceDown size={compact ? 16 : 20} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+          {!seat.hand.length && !reveal && <span className="text-slate-700 text-xs">–</span>}
+          {reveal && (
+            // Zero-height anchor: the revealed card floats over the row instead of growing it
+            <div className="ml-2 relative flex-shrink-0" style={{ width: revealSize, height: compact ? 24 : 30 }}>
+            <motion.div
+              layoutId={`card-${reveal.id}`}
+              style={{ position: 'absolute', left: 0, top: -4, width: revealSize, height: Math.round(revealSize * 1.52), zIndex: 20 }}
+            >
+              <motion.div
+                style={{ position: 'absolute', transformOrigin: 'center' }}
+                animate={{ scaleX: [1, 0, 0] }}
+                transition={{ duration: 0.7, times: [0, 0.45, 1], ease: 'easeInOut' }}
+              >
+                <CardSVG card={{ id: 'back_reveal', month: 0 }} faceDown size={revealSize} />
+              </motion.div>
+              <motion.div
+                style={{ position: 'absolute', transformOrigin: 'center' }}
+                animate={{ scaleX: [0, 0, 1] }}
+                transition={{ duration: 0.7, times: [0, 0.45, 1], ease: 'easeInOut' }}
+              >
+                <CardSVG card={reveal} size={revealSize} />
+              </motion.div>
+            </motion.div>
+            </div>
+          )}
+        </div>
+        <ScoreButton label={name} score={seat.score} breakdown={seat.breakdown} captured={seat.captured} accent={style.accent} />
+      </div>
+      <div className={compact ? 'mt-1' : 'mt-1.5'}>
+        <CaptureSummary label={name} score={seat.score} breakdown={seat.breakdown} captured={seat.captured} accent={style.accent} />
+      </div>
+    </motion.div>
   )
 }

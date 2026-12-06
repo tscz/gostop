@@ -3,6 +3,7 @@ import './i18n'
 import { CARD_IMAGE_URL } from './core/cards'
 import GameBoard from './components/GameBoard'
 import TitleScreen from './components/TitleScreen'
+import { useGameStore } from './store/gameStore'
 
 const preloadStyle: React.CSSProperties = {
   position: 'absolute',
@@ -24,7 +25,7 @@ export default function App() {
           <img key={url} src={url} alt="" />
         ))}
       </div>
-      {started ? <GameBoard /> : <TitleScreen onPlay={() => setStarted(true)} />}
+      {started ? <GameBoard /> : <TitleScreen onPlay={n => { useGameStore.getState().endSession(n + 1); setStarted(true) }} />}
     </>
   )
 }

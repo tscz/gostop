@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { selectAiCard, suggestPlayerCard } from './ai'
 import { GamePhase } from './gameState'
 import { DECK, CardType } from './cards'
-import type { GameState } from './gameState'
+import { fromFlat } from '../test/legacy'
+import type { LegacyState } from '../test/legacy'
 import type { Card } from './cards'
 
 const c = (id: number): Card => DECK.find(card => card.id === id)!
 
-function makeState(overrides: Partial<GameState> = {}): GameState {
-  return {
+function makeState(overrides: Partial<LegacyState> = {}) {
+  return fromFlat({
     playerHand: [],
     aiHand: [],
     field: [],
@@ -39,7 +40,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
     nagariMultiplier: 1,
     endReason: null,
     ...overrides,
-  }
+  })
 }
 
 describe('selectAiCard', () => {
